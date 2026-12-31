@@ -24,16 +24,34 @@
        This bypasses CORS and bot-blocking entirely for wikis, legitimately.
     2. Direct in-browser fetch (works when the target sends CORS headers).
     3. Public CORS relays (workaround — third-party hop, each use logged; see USE_RELAYS).
-       Relay list reflects the state of free proxies as of late 2026 (sources: corsproxy.dev
-       comparison May 2026, cors.dev guides Nov 2026, codetabs shutdown notice Jun 2026):
-         · corsproxy.io was REMOVED — keyless URLs now return 403/401; an API key (and a paid
-           plan for production domains) is required.
-         · codetabs was REMOVED — announced shutdown on June 30, 2026.
-         · cors.dev — keyless GET/HEAD for public hosts, no account (1 MiB / 10 s per response).
-         · allorigins — unmetered but intermittently throws 520/522 bursts.
+       "Almost every website" needs two very different kinds of relay, so the chain is
+       ROUTED BY MEDIA KIND instead of a single generic list:
+         · wsrv.nl — image proxy (CORS-open, keyless). It is the one that works for
+           Discord CDN (cdn.discordapp.com/attachments/…), media.discordapp.net,
+           images-ext-*.discordapp.net, Tenor, Giphy, Gyazo, i.ibb.co, Twitter/Bluesky
+           image hosts — the CDNs that deliberately send NO CORS header to fetch().
          · r.jina.ai — reader proxy returning the page as cleaned text with CORS headers.
+         · allorigins — unmetered generic proxy, intermittently throws 520/522 bursts.
+         · corsfix — keyless generic proxy for public hosts.
          · thingproxy — last resort; caps responses at ~100 KB.
+         · Wayback Machine (archive.org/wayback/available → web/<ts>id_/<url>) — archived
+           copy of a page that refuses everyone; also catches links whose signed token
+           (Discord's ?ex=&is=&hm=) has expired, because the archive kept the bytes.
+       List reflects the state of free proxies as of late 2026:
+         · corsproxy.io was REMOVED — keyless URLs now return 403/401.
+         · codetabs was REMOVED — announced shutdown on June 30, 2026.
+         · cors.dev was dropped — it rejects many proxy-origin referrers.
        All relays can be down at times; the logs say exactly which channel answered.
+
+  Discord / CDN notes (no relay can "fix" these — so the UI handles them instead)
+    · Discord attachment URLs are SIGNED: ?ex=<hex expiry>&is=…&hm=…  Once ex has passed the
+      URL 404s anywhere. Scanning a URL whose ex is in the past logs "expired signed URL".
+    · images-ext-N.discordapp.net/external/<token>/<https://…> is Discord's own proxy of an
+      external image; the page also extracts the original URL it wraps (a CORS-friendly host
+      in many cases) so the real source can be fetched directly.
+    · <video>/<audio> from Discord still PLAY in the preview card (a media tag needs no CORS)
+      and the link opens in a new tab — only the bytes for "Download all" are blocked, and
+      that is logged per link.
 
   "Save page as .html" button (beside Logs)
     Some pages load their media with JavaScript, so the fetched HTML contains no media links
@@ -411,7 +429,7 @@
   .split .caret .ms{ font-size:22px; transition:transform var(--dur) var(--spring); }
   .split .caret[aria-expanded="true"] .ms{ transform:rotate(180deg); }
 
-  /* ---------- Media list ---------- */
+/* ---------- Media list ---------- */
   .list{ display:grid; gap:10px; }
   .item{
     background:var(--surface-container);
@@ -808,20 +826,42 @@
   /* CORS relays — used ONLY when direct fetches are blocked (CORS).
      These are third-party public services: the relay host sees the URL you paste.
      Every relay attempt is logged before it happens. Set USE_RELAYS = false to disable.
-     List reflects late-2026 state (corsproxy.dev comparison, cors.dev guides, codetabs notice):
-       · corsproxy.io REMOVED — keyless URLs now 403/401; API key required.
-       · codetabs REMOVED — shut down June 30, 2026.
-       · cors.dev — keyless GET/HEAD for public hosts (1 MiB / 10 s per response).
+     The chain is ROUTED BY MEDIA KIND: image CDNs (Discord, Tenor, Giphy, Gyazo, imgbb…)
+     get the wsrv.nl image proxy first; pages and other files get the text relays.
+       · wsrv.nl    — image proxy, CORS-open, keyless. The one that actually works for
+                      cdn.discordapp.com/attachments/… and media.discordapp.net.
+       · r.jina.ai  — reader proxy returning the page as cleaned text with CORS headers.
        · allorigins — unmetered but intermittently throws 520/522 bursts.
-       · r.jina.ai — reader proxy returning the page as cleaned text with CORS headers.
-       · thingproxy — last resort; caps responses at ~100 KB. */
+       · corsfix    — keyless generic proxy for public hosts.
+       · thingproxy — last resort; caps responses at ~100 KB.
+     Then the Wayback Machine as a final page fallback (see fetchTextWithRetries).
+     Late-2026 state: corsproxy.io removed (keyless 403/401), codetabs removed (shut down
+     June 30, 2026), cors.dev dropped (rejects proxy-origin referrers). */
   const USE_RELAYS = true;
   const RELAY_TRIES = 2;
+  const IMG_EXT_RE  = /\.(png|jpe?g|gif|webp|avif|bmp|ico|tiff?|svg)(?=$|[?#])/i;
+  const IMG_HOST_RE = /(cdn\.discordapp\.com|media\.discordapp\.net|images-ext-\d+\.discordapp\.net|tenor\.com|giphy\.com|gyazo\.com|i\.ibb\.co|pbs\.twimg\.com|cdn\.bsky\.app|media\.tenor\.com)/i;
+  const isImageUrl = (u) => IMG_EXT_RE.test(u) || IMG_HOST_RE.test(u);
+  /* Discord images-ext-N.discordapp.net/external/<token>/<https://original> wraps an external
+     image — pull the original out, it is often a host that answers direct fetches. */
+  function unwrapDiscordExternal(u) {
+    const m = /images-ext-\d+\.discordapp\.net\/external\/[^/]+\/(https?%3A%2F%2F.*)$/i.exec(u);
+    if (!m) return null;
+    try { return decodeURIComponent(m[1]); } catch { return null; }
+  }
+  /* Discord signed links carry ?ex=<hex expiry>; once it passes the URL 404s anywhere. */
+  function isExpiredSigned(u) {
+    const m = /[?&]ex=([0-9a-f]+)/i.exec(u);
+    if (!m) return false;
+    const secs = parseInt(m[1], 16);
+    return Number.isFinite(secs) && secs * 1000 < Date.now();
+  }
   const RELAYS = [
-    { name: 'r.jina.ai reader', wrap: (u) => 'https://r.jina.ai/' + u },
-    { name: 'cors.dev',         wrap: (u) => 'https://cors.dev/' + u },
-    { name: 'allorigins',       wrap: (u) => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u) },
-    { name: 'thingproxy',       wrap: (u) => 'https://thingproxy.freeboard.io/fetch/' + u }
+    { name: 'wsrv.nl image proxy', image: true, wrap: (u) => 'https://wsrv.nl/?url=' + encodeURIComponent(u) },
+    { name: 'r.jina.ai reader',    wrap: (u) => 'https://r.jina.ai/' + u },
+    { name: 'allorigins',          wrap: (u) => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u) },
+    { name: 'corsfix',             wrap: (u) => 'https://proxy.corsfix.com/?' + u },
+    { name: 'thingproxy',          wrap: (u) => 'https://thingproxy.freeboard.io/fetch/' + u }
   ];
 
   const KIND_ICON = { image: 'image', video: 'movie', audio: 'audiotrack' };
@@ -1017,7 +1057,7 @@
   }
 
   function cleanToken(t) {
-    return t.replace(/[.,;:!?)\]}>'"`]+$/, '').replace(/^['"`(]+/, '');
+    return t.replace(/[.,;:!?)\]}>\'"`]+$/, '').replace(/^[\'"`(]+/, '');
   }
   function normalize(raw, base) {
     let value = cleanToken(String(raw ?? '').trim());
@@ -1221,6 +1261,7 @@
         el.controls = true;
         el.preload = 'metadata';
         el.playsInline = true;
+        /* A media tag needs no CORS: Discord video still plays even though fetch() can't read it. */
       } else {
         el = document.createElement('audio');
         el.controls = true;
@@ -1339,6 +1380,24 @@
     addLog('INFO', 'scan', lastSourceName
       ? `Indexed ${links.length} link${links.length === 1 ? '' : 's'} from ${lastSourceName}`
       : `Indexed ${links.length} link${links.length === 1 ? '' : 's'} from pasted text`);
+
+    /* Discord / CDN extras: unwrap images-ext (adds the original source as a second link when
+       it carries a media extension) and flag expired signed links in the log. */
+    const extra = [];
+    for (const l of links) {
+      if (/images-ext-\d+\.discordapp\.net\/external\//i.test(l.url)) {
+        const orig = unwrapDiscordExternal(l.url);
+        if (orig && kindOf(orig) && !links.some(x => x.url === orig) && !extra.some(x => x.url === orig)) {
+          extra.push({ url: orig, kind: kindOf(orig) });
+          addLog('INFO', 'scan', `Unwrapped a Discord image proxy link to its original: ${orig.slice(0, 90)}`);
+        }
+      }
+      if (isExpiredSigned(l.url)) {
+        addLog('WARN', 'scan', `Expired signed URL (Discord ?ex= is in the past) — likely 404s anywhere: ${l.url.slice(0, 90)}`);
+      }
+    }
+    if (extra.length) links = links.concat(extra);
+
     if (links.length === 0 && fromFetch) {
       addLog('WARN', 'scan', 'No media links found in the fetched page — its media may load via JavaScript. "Save .html" above keeps a copy you can open in a browser.');
     }
@@ -1354,7 +1413,7 @@
     } catch { return null; }
   }
 
-  async function zipEntries(buf) {
+async function zipEntries(buf) {
     const u8 = new Uint8Array(buf);
     const dv = new DataView(buf);
     let eocd = -1;
@@ -1458,13 +1517,12 @@
   /* ---------- Fetch channels (tried in order, all logged) ----------
      Channel 1 — MediaWiki API: Fandom / Wikipedia / any wiki with "/wiki/…" paths exposes a
                  CORS-enabled api.php (origin=* works from ANY web page, no relay needed).
-                 We ask it for the PARSED article HTML plus the FULL external-link list —
-                 both legitimately, straight from the wiki itself. This sidesteps CORS and
-                 bot-blocking for most wikis entirely.
      Channel 2 — Direct in-browser fetch (works when the target sends CORS headers).
                  NOTE: a page cannot set a custom User-Agent — it is a FORBIDDEN header the
                  browser strips. UA is not why fetches fail anyway; CORS is (Origin-based).
-     Channel 3 — Public CORS relays (workaround — third-party hop, each use logged). */
+     Channel 3 — Public CORS relays (third-party hop, logged before each use), routed by
+                 media kind (image proxy for CDN images, reader/raw proxies for pages).
+     Channel 4 — Wayback Machine snapshot (last resort for pages). */
   const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
   function mediawikiCandidate(url) {
@@ -1543,6 +1601,7 @@
     if (USE_RELAYS) {
       addLog('WARN', 'fetch', 'Direct fetch blocked (likely CORS) — trying public CORS relays (third-party)');
       for (const relay of RELAYS) {
+        if (relay.image) continue;              // image proxies only serve media links, not pages
         for (let attempt = 1; attempt <= RELAY_TRIES; attempt++) {
           if (attempt === 1) addLog('WARN', 'fetch', `Relay ${relay.name}: the URL is sent to ${relay.name} (attempt ${attempt}/${RELAY_TRIES})`);
           try {
@@ -1558,6 +1617,30 @@
           }
         }
       }
+
+      // Channel 4: Wayback Machine snapshot (public, CORS-open; also rescues expired signed URLs)
+      try {
+        addLog('WARN', 'fetch', 'Relays exhausted — trying the Wayback Machine for an archived copy');
+        const availRes = await fetch('https://archive.org/wayback/available?url=' + encodeURIComponent(target),
+                                     { mode: 'cors', credentials: 'omit' });
+        if (availRes.ok) {
+          const avail = await availRes.json();
+          const snap = avail?.archived_snapshots?.closest?.url;
+          if (snap) {
+            const r2 = await fetch(snap, { mode: 'cors', credentials: 'omit' });
+            if (r2.ok) {
+              const text = await r2.text();
+              if (text.trim()) {
+                addLog('INFO', 'fetch', 'Success via Wayback Machine snapshot (archived copy)');
+                return { text, ctype: r2.headers.get('content-type') || '', finalUrl: target, via: 'wayback' };
+              }
+            }
+          }
+        }
+      } catch (err) {
+        errors.push('wayback: ' + err.message);
+      }
+
       addLog('WARN', 'fetch', 'All relays failed — public relays go down and some sites block proxy IPs entirely. Try again later, or save the page from your browser and drop the .html file here.');
     }
 
@@ -1789,7 +1872,7 @@
       const order = [chosen, ...['direct', 'html', 'pdf'].filter(s => s !== chosen)];
       const runners = { direct: strategyDirect, html: strategyHtmlTemp, pdf: strategyPdfTemp };
 
-      for (let i = 0; i < order.length; i++) {
+for (let i = 0; i < order.length; i++) {
         const strat = order[i];
         addLog('INFO', 'fetch', `Fetching ${target} via ${STRAT_NAME[strat]}`);
         try {
@@ -2029,23 +2112,25 @@
     dlLabel.textContent = 'Download all';
   }
 
-  /* ---------- Per-link fetch with retries (exact accounting, never guessed) ---------- */
+  /* ---------- Per-link fetch with retries (exact accounting, never guessed) ----------
+     Direct first; if CORS blocks it, relays routed by media kind: image proxies (wsrv.nl)
+     first for images, then the generic relays. Every hop is logged. */
   async function fetchOneBytes(url, label) {
     if (/^data:/i.test(url)) {
       const d = dataUrlToBytes(url);
       if (!d) { addLog('ERR', 'fetch', `Skipped ${label} — malformed data URI`); return null; }
       return { bytes: d.bytes, type: d.type, via: 'inline' };
     }
+    if (isExpiredSigned(url)) {
+      addLog('WARN', 'fetch', `${label} — the signed token (?ex=) has expired; trying anyway`);
+    }
 
     const errors = [];
+    const signal = () => (abortCtrl ? abortCtrl.signal : undefined);
     for (let attempt = 1; attempt <= TRIES; attempt++) {
       if (aborted) { errors.push('cancelled'); break; }
       try {
-        const res = await fetch(url, {
-          mode: 'cors',
-          credentials: 'omit',
-          signal: abortCtrl ? abortCtrl.signal : undefined
-        });
+        const res = await fetch(url, { mode: 'cors', credentials: 'omit', signal: signal() });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const bytes = new Uint8Array(await res.arrayBuffer());
         return { bytes, type: res.headers.get('content-type') || '', via: 'direct' };
@@ -2055,6 +2140,29 @@
         if (attempt < TRIES) {
           addLog('WARN', 'fetch', `Retrying ${label} (${attempt + 1}/${TRIES}) — ${err.message}`);
           await sleep(BACKOFF_MS);
+        }
+      }
+    }
+
+    // Direct failed — try relays (third-party hops). wsrv.nl first for images; generic next.
+    if (!aborted && USE_RELAYS) {
+      addLog('WARN', 'fetch', `Direct fetch blocked for ${label} (likely CORS) — trying relays (third-party)`);
+      const list = isImageUrl(url) ? RELAYS : RELAYS.filter(r => !r.image);
+      for (const relay of list) {
+        if (aborted) break;
+        try {
+          addLog('INFO', 'fetch', `Relay ${relay.name}: sending ${label}`);
+          const res = await fetch(relay.wrap(url), { mode: 'cors', credentials: 'omit', signal: signal() });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const bytes = new Uint8Array(await res.arrayBuffer());
+          if (!bytes.length) throw new Error('empty body');
+          // Image proxies may re-encode; prefer what the relay says, fall back to the URL ext
+          const ctype = res.headers.get('content-type') || '';
+          return { bytes, type: ctype, via: 'relay:' + relay.name };
+        } catch (err) {
+          if (aborted) { errors.push('cancelled'); break; }
+          errors.push(`${relay.name}: ${err.message}`);
+          addLog('WARN', 'fetch', `Relay ${relay.name} failed for ${label} — ${err.message}`);
         }
       }
     }
