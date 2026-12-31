@@ -1,0 +1,545 @@
+<!doctype html>
+<!--
+  OpenApps — Material 3 Expressive launcher (dark charcoal seed)
+  Drop this as index.html at your repo ROOT (next to the HTMLs/ folder):
+      repo/
+        index.html          <- this launcher
+        HTMLs/
+          OpenMediaIndexer.html
+          OpenMaps.html
+          ...
+
+  HOW DISCOVERY WORKS
+    GitHub Pages cannot list folders, so the launcher asks the public GitHub
+    contents API instead:  api.github.com/repos/OWNER/REPO/contents/HTMLs
+    - OWNER/REPO is auto-detected from the page URL (works for
+      user.github.io/REPO/ project pages, user.github.io user pages, and
+      /REPO/some/file.html deep links).
+    - Any .html added to HTMLs/ shows up as a card automatically (index.html
+      and files starting with "_" are skipped).
+    - Real <title> and <meta description> are read from the first bytes of
+      each app via raw.githubusercontent.com (CDN, not API-rate-limited).
+    - Only ONE api.github.com call is made per visit (anon limit is 60/hour/IP).
+
+  FALLBACKS
+    - Private repo, rate-limited, or offline: a built-in MANIFEST list below
+      is used instead. Edit it to match your files.
+    - Custom domain (not *.github.io): fill CONFIG.owner / CONFIG.repo below,
+      or append ?repo=owner/repo to the launcher URL.
+
+  No trackers, no cookies, no storage. Outbound requests: Google Fonts (delete
+  the two <link> groups for a fully hermetic copy), api.github.com (once),
+  raw.githubusercontent.com (first bytes of each app).
+
+  LICENSING ----------------------------------------------------------------
+    Code + styles: MIT License (Apache-2.0 for larger projects: permissive,
+    plus explicit patent grant and NOTICE requirements). Add a LICENSE file
+    with your name + year to the repo root.
+    Google Sans Flex: proprietary Google font - keep it as the hosted Google
+    Fonts CSS link; don't bundle/redistribute the font files. Check its
+    license page before self-hosting.
+    Material Symbols: Apache-2.0.
+---------------------------------------------------------------------------
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenApps</title>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:opsz,wght@6..144,100..900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&display=block" rel="stylesheet">
+
+<style>
+  /* ---------- Tokens (dark charcoal seed, light + dark from OS) ---------- */
+  :root{
+    color-scheme: light;
+    --primary:#3F4245;              --on-primary:#FFFFFF;
+    --primary-container:#E1E2E0;    --on-primary-container:#1E2022;
+    --secondary-container:#E4E3E1;  --on-secondary-container:#242526;
+    --tertiary-container:#DEDDDB;   --on-tertiary-container:#232423;
+
+    --surface:#F9F9F7;              --on-surface:#1B1C1A;
+    --surface-container-lowest:#FFFFFF;
+    --surface-container-low:#F3F3F1;
+    --surface-container:#EDEDEB;
+    --surface-container-high:#E7E7E5;
+    --surface-container-highest:#E1E1DF;
+    --on-surface-variant:#47494B;
+    --outline-variant:#C6C8C4;
+
+    --inverse-surface:#2F3130;      --inverse-on-surface:#F1F1EF;
+
+    --shape-s:12px; --shape-m:16px; --shape-l:24px; --shape-xl:28px;
+
+    --spring:cubic-bezier(.34,1.56,.64,1);
+    --emph:cubic-bezier(.2,0,0,1);
+    --decel:cubic-bezier(.05,.7,.1,1);
+    --dur:180ms; --dur-l:320ms;
+
+    --font:"Google Sans Flex","Roboto Flex","Roboto",system-ui,-apple-system,"Segoe UI",sans-serif;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      color-scheme: dark;
+      --primary:#C5C7C7;             --on-primary:#2F3234;
+      --primary-container:#46494C;   --on-primary-container:#E2E3E3;
+      --secondary-container:#40444A; --on-secondary-container:#E2E4E5;
+      --tertiary-container:#45484A;  --on-tertiary-container:#E1E2E0;
+
+      --surface:#151617;             --on-surface:#E3E4E2;
+      --surface-container-lowest:#101111;
+      --surface-container-low:#1D1F1F;
+      --surface-container:#232525;
+      --surface-container-high:#2D2F30;
+      --surface-container-highest:#383A3B;
+      --on-surface-variant:#C4C6C4;
+      --outline-variant:#474A4A;
+    }
+  }
+
+  *{ box-sizing:border-box; }
+  body{
+    margin:0;
+    font-family:var(--font);
+    font-size:16px; line-height:1.5;
+    color:var(--on-surface);
+    background:var(--surface);
+    -webkit-font-smoothing:antialiased;
+  }
+  .app{ max-width:900px; margin:0 auto; padding:40px 16px 64px; display:grid; gap:20px; }
+  h1{ margin:0; font-size:clamp(28px,6vw,38px); font-weight:750; line-height:1.1; letter-spacing:-.02em; }
+  .sub{ margin:8px 0 0; max-width:56ch; font-size:15px; color:var(--on-surface-variant); }
+
+  /* ---------- Icons ---------- */
+  .ms{
+    font-family:"Material Symbols Rounded";
+    font-weight:normal; font-style:normal;
+    font-size:24px; line-height:1;
+    letter-spacing:normal; text-transform:none;
+    display:inline-block; white-space:nowrap; word-wrap:normal;
+    direction:ltr; -webkit-font-smoothing:antialiased;
+    font-variation-settings:'FILL' 0,'wght' 500,'GRAD' 0,'opsz' 24;
+    user-select:none;
+  }
+  html:not(.icons-ready) .ms{ opacity:0; }
+  html.no-icons .ms{ display:none; }
+
+  /* ---------- Search (M3 pill, matches card grid rhythm) ---------- */
+  .searchrow{ display:flex; align-items:center; gap:8px; }
+  .searchrow .wrap{
+    flex:1 1 auto; position:relative; display:flex; align-items:center;
+  }
+  .searchrow .ms.lead{
+    position:absolute; left:16px; font-size:22px; color:var(--on-surface-variant); pointer-events:none;
+  }
+  .searchrow input{
+    width:100%; min-height:52px; padding:0 16px 0 48px;
+    font:inherit; font-size:15px;
+    color:var(--on-surface);
+    background:var(--surface-container);
+    border:1px solid var(--outline-variant);
+    border-radius:999px;
+    transition:
+      border-color var(--dur) var(--emph),
+      background var(--dur) var(--emph);
+  }
+  .searchrow input:hover{ background:var(--surface-container-high); }
+  .searchrow input:focus{
+    outline:2px solid var(--primary); outline-offset:2px;
+    border-color:var(--primary);
+    background:var(--surface-container-lowest);
+  }
+
+  /* ---------- Status chip (stable slot so cards never jump when it changes) ---------- */
+  .status{
+    display:inline-flex; align-items:center; gap:8px;
+    min-height:36px; padding:4px 14px;
+    border-radius:999px;
+    background:var(--surface-container);
+    color:var(--on-surface-variant);
+    font-size:13px; font-weight:600;
+    width:fit-content;
+    max-width:100%;
+  }
+  .status .ms{ font-size:18px; flex:none; }
+  .status.warn{ background:var(--tertiary-container); color:var(--on-tertiary-container); }
+
+  /* ---------- Cards grid ---------- */
+  .grid{
+    display:grid;
+    grid-template-columns:repeat(auto-fill, minmax(260px, 1fr));
+    gap:14px;
+  }
+  .app-card{
+    display:grid; grid-template-columns:auto 1fr auto; grid-template-rows:auto auto;
+    grid-template-areas:"icon title open" "icon desc open";
+    align-items:center; column-gap:14px; row-gap:2px;
+    padding:16px;
+    background:var(--surface-container-low);
+    border:1px solid var(--outline-variant);
+    border-radius:var(--shape-l);
+    color:inherit; text-decoration:none;
+    cursor:pointer;
+    overflow:hidden;
+    transition:
+      transform var(--dur) var(--spring),
+      box-shadow var(--dur) var(--emph),
+      background var(--dur) var(--emph),
+      border-color var(--dur) var(--emph);
+    animation:rise var(--dur-l) var(--spring) both;
+  }
+  .app-card:hover{
+    background:var(--surface-container-high);
+    border-color:transparent;
+    transform:translateY(-2px);
+    box-shadow:0 6px 18px rgb(0 0 0 / .12);
+  }
+  .app-card:active{ transform:translateY(0) scale(.985); }
+  .app-card:focus-visible{ outline:3px solid var(--primary); outline-offset:2px; }
+  .tile{
+    grid-area:icon;
+    width:52px; height:52px;
+    display:grid; place-items:center;
+    border-radius:16px;
+    background:var(--primary-container); color:var(--on-primary-container);
+  }
+  .tile .ms{ font-size:28px; font-variation-settings:'FILL' 1,'wght' 500,'GRAD' 0,'opsz' 24; }
+  .app-card:nth-child(4n+2) .tile{ background:var(--secondary-container); color:var(--on-secondary-container); }
+  .app-card:nth-child(4n+3) .tile{ background:var(--tertiary-container);  color:var(--on-tertiary-container); }
+  .name{
+    grid-area:title;
+    font-size:17px; font-weight:700; letter-spacing:-.01em;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  }
+  .desc{
+    grid-area:desc;
+    font-size:13px; line-height:1.45; color:var(--on-surface-variant);
+    display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
+    min-height:2.9em;   /* UX audit: reserves two lines so cards in a row stay aligned even without a description */
+  }
+  .open{
+    grid-area:open;
+    width:44px; height:44px;
+    display:grid; place-items:center;
+    border-radius:999px;
+    color:var(--on-surface-variant);
+    transition:background var(--dur) var(--emph), color var(--dur) var(--emph), transform var(--dur) var(--spring);
+  }
+  .app-card:hover .open{ background:var(--secondary-container); color:var(--on-secondary-container); }
+  .app-card:hover .open .ms{ transform:translate(2px,-2px); }
+  .open .ms{ font-size:20px; transition:transform var(--dur) var(--spring); }
+
+  /* ---------- Empty / error ---------- */
+  .empty{ display:grid; justify-items:center; gap:6px; padding:40px 16px; text-align:center; }
+  .empty[hidden]{ display:none; }
+  .empty .ms{ font-size:34px; color:var(--on-surface-variant); font-variation-settings:'FILL' 1,'wght' 400,'GRAD' 0,'opsz' 40; }
+  .empty strong{ font-size:17px; font-weight:700; }
+  .empty span{ max-width:48ch; font-size:14px; color:var(--on-surface-variant); }
+
+  .vh{ position:absolute; width:1px; height:1px; margin:-1px; padding:0; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0; }
+
+  @keyframes rise{ from{ opacity:0; transform:translateY(12px); } to{ opacity:1; transform:none; } }
+
+  @media (prefers-reduced-motion: reduce){
+    *,*::before,*::after{
+      animation-duration:.01ms !important;
+      animation-delay:0ms !important;
+      transition-duration:.01ms !important;
+      transition-delay:0ms !important;
+    }
+  }
+</style>
+</head>
+<body>
+<main class="app">
+
+  <header>
+    <h1>OpenApps</h1>
+    <p class="sub">Every app in this repository, on one page. Add an .html file to the HTMLs/ folder and it appears here on its own.</p>
+  </header>
+
+  <div class="searchrow">
+    <div class="wrap">
+      <span class="ms lead" aria-hidden="true">search</span>
+      <input id="search" type="search" autocomplete="off" spellcheck="false"
+             aria-label="Search apps" placeholder="Search apps…">
+    </div>
+  </div>
+
+  <div class="status" id="status" role="status" aria-live="polite">
+    <span class="ms" id="statusIcon" aria-hidden="true">progress_activity</span>
+    <span id="statusText">Looking for apps…</span>
+  </div>
+
+  <section class="grid" id="grid" aria-label="Apps"></section>
+
+  <section class="empty" id="empty" hidden>
+    <span class="ms" aria-hidden="true">apps</span>
+    <strong id="emptyTitle">No apps found</strong>
+    <span id="emptyNote">No .html files were found in the HTMLs/ folder. Drop some in and refresh — they will appear here by themselves.</span>
+  </section>
+
+</main>
+
+<script>
+(() => {
+  /* ===================== EDIT ME (optional) ===================== */
+  const CONFIG = {
+    owner: '',           // e.g. 'sylvee'      — leave '' to auto-detect on *.github.io
+    repo:  '',           // e.g. 'open-suite'  — leave '' to auto-detect
+    dir:   'HTMLs',      // folder the apps live in
+    manifest: [          // fallback list when the GitHub API is unavailable
+      // { file: 'OpenMediaIndexer.html', name: 'OpenMediaIndexer', desc: 'Index & bundle media from code, PDFs and pages.' },
+      // { file: 'OpenMaps.html' },
+    ]
+  };
+  /* ============================================================== */
+
+  const $ = (sel) => document.querySelector(sel);
+  const grid    = $('#grid');
+  const search  = $('#search');
+  const statusEl  = $('#status');
+  const statusTx  = $('#statusText');
+  const statusIc  = $('#statusIcon');
+  const emptyEl   = $('#empty');
+  const emptyT    = $('#emptyTitle');
+  const emptyN    = $('#emptyNote');
+
+  let apps = [];   // { file, url, name, desc, icon }
+  let filtered = [];
+
+  /* ---------- Icon font check (hides ligature text if unavailable) ---------- */
+  const ICON_FONT = '24px "Material Symbols Rounded"';
+  function settleIcons() {
+    const root = document.documentElement;
+    let ok = false;
+    try { ok = !!(document.fonts && document.fonts.check(ICON_FONT)); } catch {}
+    root.classList.toggle('icons-ready', ok);
+    root.classList.toggle('no-icons', !ok);
+  }
+  (function watchIcons() {
+    if (!document.fonts || !document.fonts.load) { settleIcons(); return; }
+    let done = false;
+    const finish = () => { if (!done) { done = true; settleIcons(); } };
+    document.fonts.load(ICON_FONT, 'download').then(finish).catch(finish);
+    document.fonts.ready.then(finish).catch(finish);
+    setTimeout(finish, 2500);
+  })();
+
+  /* ---------- Icon guessing (by filename keywords) ---------- */
+  const ICON_HINTS = [
+    [/(map|geo)/i,                    'map'],
+    [/(media|indexer|gallery|photo)/i,'movie'],
+    [/(music|audio|song)/i,           'music_note'],
+    [/(calc|math|convert)/i,          'calculate'],
+    [/(chat|mail|message)/i,          'chat'],
+    [/(game|play|arcade)/i,           'sports_esports'],
+    [/(tool|util|kit)/i,              'handyman'],
+    [/(doc|write|note|text)/i,        'description'],
+    [/(code|dev|debug)/i,             'code_blocks'],
+    [/(clock|timer|todo|task)/i,      'schedule'],
+    [/(weather|sky)/i,                'partly_cloudy_day'],
+    [/(search|find)/i,                'travel_explore']
+  ];
+  function iconFor(filename) {
+    for (const [re, icon] of ICON_HINTS) if (re.test(filename)) return icon;
+    return 'web_app';
+  }
+
+  /* ---------- Where are we hosted? (owner/repo auto-detection) ---------- */
+  function detectOwnerRepo() {
+    if (CONFIG.owner && CONFIG.repo) return { owner: CONFIG.owner, repo: CONFIG.repo };
+    const q = new URLSearchParams(location.search).get('repo');
+    if (q && /^[^\/]+\/[^\/]+$/.test(q)) {
+      const [o, r] = q.split('/');
+      return { owner: o, repo: r };
+    }
+    const host = location.hostname.toLowerCase();          // user.github.io or custom domain
+    const segs = location.pathname.split('/').filter(Boolean);
+    const owner = CONFIG.owner || (host.endsWith('.github.io') ? host.split('.')[0] : '');
+    let repo = CONFIG.repo;
+    if (!repo && host.endsWith('.github.io')) {
+      // Project page: /REPO/... — user page: no segment, repo == owner.github.io
+      repo = segs.length && segs[0].toLowerCase() !== CONFIG.dir.toLowerCase()
+        ? segs[0]
+        : host;                                            // user.github.io repo
+    }
+    return owner && repo ? { owner, repo } : null;
+  }
+
+  /* Base URL of this site. UX-audit rewrite: derive it from the page path by
+     stripping a trailing .html file name — works for repo-root index.html,
+     /REPO/index.html project pages, deep links like /REPO/apps/OpenApps.html,
+     and custom domains alike, with no special cases per hosting style. */
+  function siteBase() {
+    let p = location.pathname.replace(/[^\/]*\.html?$/i, '');   // drop this launcher's own file
+    if (!p.endsWith('/')) p += '/';
+    return location.origin + p;
+  }
+
+  /* ---------- Pretty names from filenames ---------- */
+  function prettyName(file) {
+    return file.replace(/\.html?$/i, '')
+               .replace(/[-_]+/g, ' ')
+               .trim()
+               .replace(/\b\w/g, c => c.toUpperCase());
+  }
+
+  /* ---------- App source (GitHub contents API, single call) ---------- */
+  async function loadFromGitHub(owner, repo) {
+    const api = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}` +
+                `/contents/${encodeURIComponent(CONFIG.dir)}?ref=${encodeURIComponent('HEAD')}&t=${Date.now()}`;
+    const res = await fetch(api, {
+      headers: { 'Accept': 'application/vnd.github+json' },
+      cache: 'no-store'
+    });
+    if (!res.ok) {
+      const why = res.status === 403 ? 'rate-limited by GitHub (try again in a bit)'
+                : res.status === 404 ? `repo or ${CONFIG.dir}/ folder not visible (is it public?)`
+                : `HTTP ${res.status}`;
+      throw new Error(why);
+    }
+    const entries = await res.json();
+    return entries
+      .filter(e => e.type === 'file' && /\.html?$/i.test(e.name))
+      .filter(e => !/^index\.html?$/i.test(e.name) && !e.name.startsWith('_'))
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
+      .map(e => ({
+        file: e.name,
+        url: e.path,                       // repo-relative — resolved against siteBase() below
+        name: prettyName(e.name),
+        desc: '',
+        icon: iconFor(e.name)
+      }));
+  }
+
+  function loadFromManifest() {
+    return CONFIG.manifest
+      .filter(m => m.file && /\.html?$/i.test(m.file))
+      .map(m => ({
+        file: m.file,
+        url: CONFIG.dir + '/' + m.file,
+        name: m.name || prettyName(m.file),
+        desc: m.desc || '',
+        icon: m.icon || iconFor(m.file)
+      }));
+  }
+
+  /* ---------- Title/description enrichment (CDN, not API-limited) ---------- */
+  async function enrich(apps, base) {
+    const jobs = apps.map(async (app) => {
+      if (app.desc && app.name) return;                     // manifest already told us everything
+      try {
+        const res = await fetch(base + app.url, { cache: 'no-cache' });
+        if (!res.ok) return;
+        const head = (await res.text()).slice(0, 4096);     // first bytes only — <head> lives there
+        const title = /<title[^>]*>([^<]*)<\/title>/i.exec(head);
+        const desc  = /<meta\s+name=["']description["']\s+content=["']([^"']+)["']/i.exec(head);
+        if (title && title[1].trim()) app.name = app.name === prettyName(app.file) ? title[1].trim() : app.name;
+        if (desc && desc[1].trim())   app.desc = desc[1].trim();
+      } catch { /* filename stays */ }
+    });
+    await Promise.allSettled(jobs);
+  }
+
+  /* ---------- Status ---------- */
+  function setStatus(text, warn, iconName) {
+    statusTx.textContent = text;
+    statusIc.textContent = iconName || (warn ? 'info' : 'check_circle');
+    statusEl.classList.toggle('warn', !!warn);
+  }
+
+  /* ---------- Rendering ---------- */
+  function render() {
+    const q = search.value.trim().toLowerCase();
+    filtered = q
+      ? apps.filter(a => (a.name + ' ' + a.desc + ' ' + a.file).toLowerCase().includes(q))
+      : apps;
+
+    if (!filtered.length) {
+      grid.textContent = '';
+      emptyT.textContent = q ? 'No matches' : 'No apps found';
+      emptyN.textContent = q
+        ? 'Nothing matches "' + search.value.trim() + '".'
+        : `No .html files were found in the ${CONFIG.dir}/ folder. Drop some in and refresh — they will appear here by themselves.`;
+      emptyEl.hidden = false;
+      return;
+    }
+    emptyEl.hidden = true;
+
+    const frag = document.createDocumentFragment();
+    filtered.forEach((app, i) => {
+      const a = document.createElement('a');
+      a.className = 'app-card';
+      a.href = siteBase() + app.url;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.style.animationDelay = Math.min(i, 10) * 30 + 'ms';
+      a.setAttribute('aria-label', `${app.name}${app.desc ? ' — ' + app.desc : ''}`);
+
+      const tile = document.createElement('span');
+      tile.className = 'tile';
+      tile.innerHTML = `<span class="ms" aria-hidden="true">${app.icon}</span>`;
+
+      const name = document.createElement('span');
+      name.className = 'name';
+      name.textContent = app.name;
+
+      const desc = document.createElement('span');
+      desc.className = 'desc';
+      desc.textContent = app.desc || '';
+
+      const open = document.createElement('span');
+      open.className = 'open';
+      open.innerHTML = `<span class="ms" aria-hidden="true">arrow_outward</span>`;
+
+      a.append(tile, name, desc, open);
+      frag.appendChild(a);
+    });
+    grid.replaceChildren(frag);
+  }
+
+  /* ---------- Init ---------- */
+  async function init() {
+    const base = siteBase();
+    let ownerRepo = detectOwnerRepo();
+    let loaded = false;
+
+    if (ownerRepo) {
+      try {
+        apps = await loadFromGitHub(ownerRepo.owner, ownerRepo.repo);
+        loaded = true;
+        setStatus(`Loaded ${apps.length} app${apps.length === 1 ? '' : 's'} from ${ownerRepo.owner}/${ownerRepo.repo}`, false);
+      } catch (err) {
+        apps = loadFromManifest();
+        setStatus(apps.length
+          ? `GitHub listing failed (${err.message}) — showing the built-in list`
+          : `GitHub listing failed — ${err.message}`, true, 'cloud_off');
+      }
+    } else {
+      apps = loadFromManifest();
+      setStatus('Could not detect the repository — using the built-in list. Fill CONFIG.owner/repo in this file for auto-discovery.', true, 'cloud_off');
+    }
+
+    if (!loaded || apps.some(a => !a.desc)) {
+      setStatus('Looking for apps…', false, 'progress_activity');
+      await enrich(apps, base);
+      if (loaded) {
+        const named = apps.filter(a => a.desc).length;
+        setStatus(`Loaded ${apps.length} app${apps.length === 1 ? '' : 's'} from ${ownerRepo.owner}/${ownerRepo.repo}` +
+                  (named ? ` · ${named} with description` : ''), false);
+      }
+    }
+
+    render();
+  }
+
+  search.addEventListener('input', render);
+  init();
+})();
+</script>
+</body>
+</html>
