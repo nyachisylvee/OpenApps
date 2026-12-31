@@ -18,18 +18,33 @@
       2. ?repo=owner/repo in the page URL
       3. auto-detection on *.github.io (user.github.io/REPO/...)
     Nothing detected -> a small setup card asks for owner/repo once and writes
-    it into the URL (?repo=...), no storage needed.
+    it into the URL (?repo=...).
     Any .html added to HTMLs/ shows up as a card automatically (index.html and
     files starting with "_" are skipped). Real <title> and <meta description>
     are read from the first bytes of each app via raw.githubusercontent.com
-    (CDN, not API-rate-limited). Only ONE api.github.com call per visit.
+    (CDN, not API-rate-limited; with a token, via the git blob API instead).
+
+  GITHUB RATE LIMITS (the "Rate limited / 403" problem) --------------------
+    Unauthenticated GitHub API = 60 requests/hour per IP (shared IPs run out
+    fast). Three things keep this launcher under that:
+      1. ONE API call per visit (contents listing) - titles/descriptions come
+         from the CDN, not the API.
+      2. ETag caching in sessionStorage: the next visit sends If-None-Match,
+         GitHub answers 304 "not modified", and 304s are NOT counted against
+         the rate limit.
+      3. An optional token (setup card, or CONFIG.token): Authorization: Bearer
+         raises the limit to 5,000 req/hour and unlocks private repos. The token
+         is stored only in this browser's localStorage; leave it empty to keep
+         the page storage-free. Same trick the M3E Shell example uses.
+    The 403 message now says when the limit resets (x-ratelimit-reset), and the
+    status chip warns when the remaining quota is low.
 
   FALLBACKS
     - Private repo, rate-limited, or offline: the built-in manifest list is
       used instead. Edit CONFIG.manifest to match your files.
 
-  No trackers, no cookies, no storage. Outbound requests: Google Fonts (delete
-  the two <link> groups for a fully hermetic copy), api.github.com (once),
+  No trackers, no cookies. Outbound requests: Google Fonts (delete the two
+  <link> groups for a fully hermetic copy), api.github.com (once; ETag-cached),
   raw.githubusercontent.com (first bytes of each app).
 
   LICENSING ----------------------------------------------------------------
@@ -362,12 +377,15 @@
     <h2 id="setupTitle">Which GitHub repository holds the apps?</h2>
     <p>The launcher lists <strong>HTMLs/</strong> through GitHub's public API. On a custom host
        (Cloudflare Workers, a custom domain…) fill in the owner and repo here once — the answer
-       is written into the page URL, nothing is stored.</p>
+       is written into the page URL, nothing is stored. An optional token (kept in this browser
+       only) raises GitHub's 60/hour limit to 5,000/hour and also works for private repos.</p>
     <form class="fields" id="setupForm">
       <input id="setupOwner" type="text" spellcheck="false" autocomplete="off"
              placeholder="GitHub username" aria-label="GitHub owner">
       <input id="setupRepo" type="text" spellcheck="false" autocomplete="off"
              placeholder="repository name" aria-label="Repository name">
+      <input id="setupToken" type="password" spellcheck="false" autocomplete="off"
+             placeholder="Access token (optional)" aria-label="GitHub access token (optional)">
       <button class="btn" type="submit">
         <span class="ms" aria-hidden="true">arrow_forward</span>
         Load apps
@@ -395,6 +413,7 @@
     owner: '',           // e.g. 'sylvee'      — fill in on Cloudflare Workers / custom domains
     repo:  '',           // e.g. 'open-suite'
     dir:   'HTMLs',      // folder the apps live in
+    token: '',           // optional GitHub token; leave '' and enter it in the setup card instead
     manifest: [          // fallback list when the GitHub API is unavailable
       // { file: 'OpenMediaIndexer.html', name: 'OpenMediaIndexer', desc: 'Index & bundle media from code, PDFs and pages.' },
       // { file: 'OpenMaps.html' },
@@ -415,12 +434,33 @@
   const setupForm = $('#setupForm');
   const setupOwner = $('#setupOwner');
   const setupRepo  = $('#setupRepo');
+  const setupToken = $('#setupToken');
   const emptyEl   = $('#empty');
   const emptyT    = $('#emptyTitle');
   const emptyN    = $('#emptyNote');
 
-  let apps = [];           // { file, url, name, desc, icon }
+  let apps = [];           // { file, url, raw, sha, name, desc, icon }
   let currentRepo = null;  // { owner, repo }
+
+  /* ---------- Optional token (localStorage only if the user enters one) ---------- */
+  const TOKEN_KEY = 'openapps.token';
+  function readStoredToken(){ try { return localStorage.getItem(TOKEN_KEY) || ''; } catch { return ''; } }
+  function storeToken(v){ try { v ? localStorage.setItem(TOKEN_KEY, v) : localStorage.removeItem(TOKEN_KEY); } catch {} }
+  let token = CONFIG.token || readStoredToken();
+
+  /* ---------- Listing cache (sessionStorage, ETag -> 304 is free on GitHub) ---------- */
+  const CACHE_PREFIX = 'openapps.listing.';
+  const cacheKey = (owner, repo) => `${CACHE_PREFIX}${owner}/${repo}/${CONFIG.dir}`.toLowerCase();
+  function readCache(key){ try { const raw = sessionStorage.getItem(key); return raw ? JSON.parse(raw) : null; } catch { return null; } }
+  function writeCache(key, val){ try { sessionStorage.setItem(key, JSON.stringify(val)); } catch {} }
+  function dropCache(key){ try { sessionStorage.removeItem(key); } catch {} }
+
+  const fmtClock = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  function rateFrom(res) {
+    const rem = res.headers.get('x-ratelimit-remaining');
+    const reset = res.headers.get('x-ratelimit-reset');
+    return { remaining: rem == null ? null : Number(rem), resetAt: reset ? Number(reset) * 1000 : null };
+  }
 
   /* ---------- Icon font check (hides ligature text if unavailable) ---------- */
   const ICON_FONT = '24px "Material Symbols Rounded"';
@@ -528,35 +568,68 @@
     grid.hidden = false;
   }
 
-  /* ---------- GitHub contents API (one call per load) ---------- */
+  /* ---------- GitHub contents API (one call per load, ETag-cached) ---------- */
   async function loadFromGitHub(owner, repo) {
+    const key = cacheKey(owner, repo);
+    const cached = readCache(key);
     const api = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}` +
-                `/contents/${encodeURIComponent(CONFIG.dir)}?ref=${encodeURIComponent('HEAD')}&t=${Date.now()}`;
+                `/contents/${encodeURIComponent(CONFIG.dir)}?ref=HEAD`;
+
+    const headers = { 'Accept': 'application/vnd.github+json' };
+    if (token) headers['Authorization'] = 'Bearer ' + token;
+    if (cached && cached.etag) headers['If-None-Match'] = cached.etag;
+
     let res;
     try {
-      res = await fetch(api, { headers: { 'Accept': 'application/vnd.github+json' }, cache: 'no-store' });
+      res = await fetch(api, { headers, cache: 'no-store' });
     } catch {
-      throw new Error('network unreachable');
+      // Some proxies reject the conditional header — retry the plain request once
+      if (cached && cached.etag) {
+        const plain = { 'Accept': 'application/vnd.github+json' };
+        if (token) plain['Authorization'] = 'Bearer ' + token;
+        try { res = await fetch(api, { headers: plain, cache: 'no-store' }); }
+        catch { throw new Error('network unreachable'); }
+      } else {
+        throw new Error('network unreachable');
+      }
+    }
+    const rate = rateFrom(res);
+
+    // 304: unchanged since last check — GitHub does not count 304s against the rate limit
+    if (res.status === 304 && cached) {
+      return { apps: cached.apps, etag: cached.etag, notModified: true, rate };
     }
     if (!res.ok) {
-      const why = res.status === 403 ? 'rate-limited by GitHub (try again in a bit)'
-                : res.status === 404 ? `repo not found, or ${CONFIG.dir}/ is not visible (is the repo public?)`
-                : `HTTP ${res.status}`;
+      if (res.status === 403 || res.status === 429) {
+        let why = 'rate-limited by GitHub';
+        if (rate.resetAt) why += ` — resets at ${fmtClock(rate.resetAt)}`;
+        if (!token) why += ' (add a token, or wait for the reset)';
+        throw new Error(why);
+      }
+      const why = res.status === 404
+        ? `repo not found, or ${CONFIG.dir}/ is not visible (is the repo public?)`
+        : `HTTP ${res.status}`;
       throw new Error(why);
     }
+
     const entries = await res.json();
     if (!Array.isArray(entries)) throw new Error('unexpected API response');
-    return entries
+
+    const list = entries
       .filter(e => e.type === 'file' && /\.html?$/i.test(e.name))
       .filter(e => !/^index\.html?$/i.test(e.name) && !e.name.startsWith('_'))
       .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
       .map(e => ({
         file: e.name,
         url: e.path,                 // repo-relative, e.g. HTMLs/OpenMaps.html
+        raw: e.download_url || null, // raw.githubusercontent.com (CDN, not API-limited)
+        sha: e.sha || null,          // used with a token to read blobs via the API
         name: prettyName(e.name),
         desc: '',
         icon: iconFor(e.name)
       }));
+
+    return { apps: list, etag: res.headers.get('ETag'), notModified: false, rate };
   }
 
   function loadFromManifest() {
@@ -565,19 +638,35 @@
       .map(m => ({
         file: m.file,
         url: CONFIG.dir + '/' + m.file,
+        raw: null,
+        sha: null,
         name: m.name || prettyName(m.file),
         desc: m.desc || '',
         icon: m.icon || iconFor(m.file)
       }));
   }
 
-  /* ---------- Title/description enrichment (CDN, not API-limited) ---------- */
-  async function enrich(list, base) {
+  /* ---------- Title/description enrichment (CDN first; blob API with token) ---------- */
+  async function enrich(list, ownerRepo) {
+    const base = siteBase();
     await Promise.allSettled(list.map(async (app) => {
-      if (app.desc && app.name !== prettyName(app.file)) return;
+      if (app.desc) return;
       try {
-        const res = await fetch(base + app.url, { cache: 'no-cache' });
-        if (!res.ok) return;
+        let res = null;
+        if (app.raw) {
+          try { res = await fetch(app.raw, { cache: 'no-cache' }); } catch { res = null; }
+        }
+        if ((!res || !res.ok) && token && app.sha) {
+          res = await fetch(
+            `https://api.github.com/repos/${encodeURIComponent(ownerRepo.owner)}/${encodeURIComponent(ownerRepo.repo)}` +
+            `/git/blobs/${app.sha}`,
+            { headers: { 'Accept': 'application/vnd.github.raw+json', 'Authorization': 'Bearer ' + token }, cache: 'no-store' }
+          );
+        }
+        if ((!res || !res.ok) && !app.raw) {
+          try { res = await fetch(base + app.url, { cache: 'no-cache' }); } catch { res = null; }
+        }
+        if (!res || !res.ok) return;
         const head = (await res.text()).slice(0, 4096);
         const title = /<title[^>]*>([^<]*)<\/title>/i.exec(head);
         const desc  = /<meta\s+name=["']description["']\s+content=["']([^"']+)["']/i.exec(head);
@@ -646,6 +735,7 @@
       setupOwner.value = currentRepo.owner;
       setupRepo.value = currentRepo.repo;
     }
+    setupToken.value = token;
     setupOwner.focus();
   }
   function hideSetup() { setupEl.hidden = true; }
@@ -657,6 +747,16 @@
     if (!owner || !repo) {
       setStatus('Fill in both the owner and the repository name', 'warn', 'info');
       return;
+    }
+    const t = setupToken.value.trim();
+    if (t !== token) {
+      token = t;
+      storeToken(t);
+      // a token from a different account may see a different listing — drop the cached one
+      for (let i = sessionStorage.length - 1; i >= 0; i--) {
+        const k = sessionStorage.key(i);
+        if (k && k.startsWith(CACHE_PREFIX)) dropCache(k);
+      }
     }
     // Write the answer into the URL so a refresh keeps it (?repo=owner/repo)
     const url = new URL(location.href);
@@ -670,7 +770,7 @@
   /* ---------- Load pipeline ---------- */
   let loadToken = 0;
   async function loadRepo(ownerRepo) {
-    const token = ++loadToken;
+    const runId = ++loadToken;
     currentRepo = ownerRepo;
     retryBtn.hidden = true;
     settingsBtn.hidden = true;
@@ -678,13 +778,14 @@
     setStatus('Looking for apps…', '', 'progress_activity');
 
     let loaded = false;
+    let fresh = null;
     try {
-      const list = await loadFromGitHub(ownerRepo.owner, ownerRepo.repo);
-      if (token !== loadToken) return;              // a newer load started
-      apps = list;
+      fresh = await loadFromGitHub(ownerRepo.owner, ownerRepo.repo);
+      if (runId !== loadToken) return;              // a newer load started
+      apps = fresh.apps;
       loaded = true;
     } catch (err) {
-      if (token !== loadToken) return;
+      if (runId !== loadToken) return;
       apps = loadFromManifest();
       if (apps.length) {
         setStatus(`GitHub listing failed (${err.message}) — showing the built-in list`, 'warn', 'cloud_off');
@@ -693,20 +794,29 @@
       }
     }
 
-    if (token !== loadToken) return;
+    if (runId !== loadToken) return;
 
     // Enrich names/descriptions from each app's <head> (CDN fetches, not API-limited)
-    if (apps.some(a => !a.desc || a.name === prettyName(a.file))) {
-      await enrich(apps, siteBase());
-      if (token !== loadToken) return;
+    if (apps.some(a => !a.desc)) {
+      await enrich(apps, ownerRepo);
+      if (runId !== loadToken) return;
     }
+
+    // Cache the enriched listing + ETag so the next visit is a free 304
+    if (loaded && fresh && fresh.etag) writeCache(cacheKey(ownerRepo.owner, ownerRepo.repo), { etag: fresh.etag, apps });
 
     hideSkeletons();
 
     if (loaded) {
       const named = apps.filter(a => a.desc).length;
-      setStatus(`Loaded ${apps.length} app${apps.length === 1 ? '' : 's'} from ${ownerRepo.owner}/${ownerRepo.repo}` +
-                (named ? ` · ${named} with a description` : ''), '', 'check_circle');
+      const low = fresh.rate && fresh.rate.remaining != null && fresh.rate.remaining <= 5;
+      setStatus(
+        (fresh.notModified
+          ? `Loaded ${apps.length} app${apps.length === 1 ? '' : 's'} from ${ownerRepo.owner}/${ownerRepo.repo} (uncached changes)`
+          : `Loaded ${apps.length} app${apps.length === 1 ? '' : 's'} from ${ownerRepo.owner}/${ownerRepo.repo}`)
+        + (named ? ` · ${named} with a description` : '')
+        + (low ? ` · GitHub quota low (${fresh.rate.remaining} left${token ? '' : ' — add a token'})` : ''),
+        low ? 'warn' : '', 'check_circle');
       retryBtn.hidden = true;
       settingsBtn.hidden = false;
     } else {
