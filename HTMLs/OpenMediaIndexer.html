@@ -1,119 +1,33 @@
 <!doctype html>
 <!--
-  OpenMediaIndexer — Material 3 Expressive (purple seed, layout like the approved screenshot)
-  ONE file, zero dependencies to install: drop index.html into your GitHub Pages repo and it works.
-  No backend, no helper, no trackers. The only outbound requests are:
-    1. Google Fonts (delete the two <link> groups below for a fully hermetic copy; the UI falls
-       back to the system font and hides icon glyphs gracefully).
-    2. The URL YOU paste (fetched in-browser) and the media links it finds (fetched when you
-       press Download all or a per-card Download).
-    3. OPTIONAL CORS relays — only after a direct fetch fails. See "CORS relays" below.
+  OpenMediaIndexer — Material 3 Expressive (purple seed). ONE file, zero deps to install.
+  No backend, no helper, no trackers. Outbound contacts: Google Fonts (delete the two <link>
+  groups for a hermetic copy — the UI falls back gracefully), the URL you paste, media it
+  finds, and — only after a direct fetch fails — public CORS relays (third party, logged).
 
-  About User-Agent spoofing (why it can't be done from this page)
-    In a browser tab, "User-Agent" is a FORBIDDEN header name: fetch() strips it, no code can
-    set it. The UA you send is controlled by the browser itself (and can be overridden by the
-    USER via DevTools → Network conditions, or a browser extension). So a web page can never
-    impersonate a different UA. Importantly, UA is also NOT why fetches fail — CORS is. CORS
-    checks the Origin, not the UA. Sites that block scrapers usually block datacenter/known
-    proxy IPs (which relays use) or require cookies/JS. The honest workarounds implemented:
-
-  Workarounds implemented (in order, all logged)
-    1. MediaWiki API (no third party!) — Fandom, Wikipedia, wikis using "/wiki/…" paths have a
-       CORS-enabled api.php (origin=* works in any browser). For those URLs the page fetches
-       the PARSED article HTML + the full external-link list straight from the wiki itself.
-       This bypasses CORS and bot-blocking entirely for wikis, legitimately.
+  UA note: "User-Agent" is a FORBIDDEN fetch header (browser strips it); UA isn't why fetches
+  fail anyway — CORS is. Real workarounds implemented, in order, all logged:
+    1. Site APIs that are CORS-open by design (MediaWiki api.php for Fandom/Wikipedia wikis).
     2. Direct in-browser fetch (works when the target sends CORS headers).
-    3. Public CORS relays (workaround — third-party hop, each use logged; see USE_RELAYS).
-       "Almost every website" needs two very different kinds of relay, so the chain is
-       ROUTED BY MEDIA KIND instead of a single generic list:
-         · wsrv.nl — image proxy (CORS-open, keyless). It is the one that works for
-           Discord CDN (cdn.discordapp.com/attachments/…), media.discordapp.net,
-           images-ext-*.discordapp.net, Tenor, Giphy, Gyazo, i.ibb.co, Twitter/Bluesky
-           image hosts — the CDNs that deliberately send NO CORS header to fetch().
-         · r.jina.ai — reader proxy returning the page as cleaned text with CORS headers.
-         · allorigins — unmetered generic proxy, intermittently throws 520/522 bursts.
-         · corsfix — keyless generic proxy for public hosts.
-         · thingproxy — last resort; caps responses at ~100 KB.
-         · Wayback Machine (archive.org/wayback/available → web/<ts>id_/<url>) — archived
-           copy of a page that refuses everyone; also catches links whose signed token
-           (Discord's ?ex=&is=&hm=) has expired, because the archive kept the bytes.
-       List reflects the state of free proxies as of late 2026:
-         · corsproxy.io was REMOVED — keyless URLs now return 403/401.
-         · codetabs was REMOVED — announced shutdown on June 30, 2026.
-         · cors.dev was dropped — it rejects many proxy-origin referrers.
-       All relays can be down at times; the logs say exactly which channel answered.
+    3. Public CORS relays: r.jina.ai reader, cors.dev, allorigins, thingproxy.
+       (corsproxy.io and codetabs removed: keyless 403s / shut down Jun 30 2026.)
+    4. Workshop: optional site patches loaded from ./Patch/*.json (pure data, no code runs).
+       Folders/files: Patch/omi-workshop.js + JSON patches; split a long patch into
+       name-2.json etc. — natural filename order, same id = override.
+    5. Wayback Machine snapshot as a last-resort page source.
 
-  Discord / CDN notes (no relay can "fix" these — so the UI handles them instead)
-    · Discord attachment URLs are SIGNED: ?ex=<hex expiry>&is=…&hm=…  Once ex has passed the
-      URL 404s anywhere. Scanning a URL whose ex is in the past logs "expired signed URL".
-    · images-ext-N.discordapp.net/external/<token>/<https://…> is Discord's own proxy of an
-      external image; the page also extracts the original URL it wraps (a CORS-friendly host
-      in many cases) so the real source can be fetched directly.
-    · <video>/<audio> from Discord still PLAY in the preview card (a media tag needs no CORS)
-      and the link opens in a new tab — only the bytes for "Download all" are blocked, and
-      that is logged per link.
+  "Save .html" (beside Logs) persists the fetched page to disk for JS-heavy pages.
 
-  "Save page as .html" button (beside Logs)
-    Some pages load their media with JavaScript, so the fetched HTML contains no media links
-    at all. After any successful URL fetch, a "Save .html" button appears beside the Logs
-    button; it saves the fetched source to your disk as a real .html file. Open it in a
-    browser (letting the JS run and media load), save it again from the browser if needed,
-    or drop it back here to index it as a local import.
-
-  What it does
-    - Indexes image / video / audio links out of HTML, Python, JS, CSS, JSON, Markdown,
-      playlists (.m3u/.m3u8/.pls/.asx), HAR captures, email sources (.eml), and more.
-    - PDF support: dropped .pdf files have their text extracted in-page (FlateDecode streams
-      via DecompressionStream + Tj/TJ string parsing) AND their /URI link annotations are
-      pulled out directly — annotations carry full URLs even when body text is mangled.
-      Hard-wrapped text is unwrapped before scanning so URLs split across lines still match.
-    - Office / ebook containers: .docx, .xlsx, .pptx, .epub, .odt, .ods are ZIP archives —
-      a small in-page ZIP reader (stored + deflate-raw entries) extracts the XML/text parts
-      and scans those, including relationship files that name the embedded media.
-    - Paste a page or code-file URL — fetched through the channel chain above and scanned by
-      the exact same pipeline; relative links resolve automatically.
-    - Fetch strategy menu under the search bar (M3 Expressive menu):
-        · "Fetch and index directly"
-        · "Save as .html temporarily, then index"
-        · "Save as .pdf temporarily, then index" (built in-page, read back, discarded)
-      If the chosen strategy fails, the others are tried automatically (logged as fallbacks).
-    - Loading bar shows while a URL is being fetched.
-    - Drop a file, choose one, or paste code anywhere.
-    - Each media card: thumbnail preview dropdown, single Download button, Copy button.
-    - Split "Download all" with .zip / .tar.gz / .tar, Proton-Drive-style progress sheet,
-      Cancel button.
-    - Logs button (sits right beside the fetch-methods button): journalctl-style viewer with
-      Clean / Full tabs; every skip, failure, relay use, and retry is logged — counts are
-      never guessed.
-    - Menus re-position themselves: they flip upward near the bottom of the viewport and
-      clamp horizontally so they never hang half off-screen in portrait.
-
-  PDF honesty note
-    - The temporary PDF the .pdf strategy builds is a plain-text, paginated document (Helvetica,
-      no images/layout) — a container for indexing, not a visual page snapshot.
-    - Scanned-image PDFs (no text layer, no URI annotations) cannot yield links; that is logged
-      as a warning instead of failing silently.
-
-  LICENSING ----------------------------------------------------------------
-    Code + styles: MIT License (Apache-2.0 is a fine swap for larger projects:
-    permissive, plus an explicit patent grant and NOTICE requirements).
-      Permission is hereby granted, free of charge, to any person obtaining a
-      copy of this software and associated documentation files (the "Software"),
-      to deal in the Software without restriction, including without limitation
-      the rights to use, copy, modify, merge, publish, distribute, sublicense,
-      and/or sell copies of the Software, subject to the condition that this
-      notice is included in all copies. THE SOFTWARE IS PROVIDED "AS IS".
-    Google Sans Flex: open-source variable font served from Google Fonts —
-      check its listing/licence page before self-hosting or bundling it beyond
-      the hosted CSS link.
-    Material Symbols: Apache-2.0.
----------------------------------------------------------------------------
+  LICENSING — code + styles: MIT. Material Symbols: Apache-2.0. Google Sans Flex: served via
+  Google Fonts; check its licence page before self-hosting/bundling.
 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OpenMediaIndexer</title>
+<meta name="description" content="Pull image, video & audio links out of code, PDFs, Office files or a live page — then preview, retry, and bundle them.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='24' fill='%236750A4'/><text x='50' y='70' font-size='50' text-anchor='middle' fill='white'>▶</text></svg>">
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -341,7 +255,6 @@
   }
   .menu[hidden]{ display:none; }
   .menu.align-right{ left:auto; right:0; transform-origin:top right; }
-  /* Flipped upward when there is no room below; shifted sideways when clamped */
   .menu.flip-up{ top:auto; bottom:calc(100% + 6px); transform-origin:bottom left; animation-name:menu-in-up; }
   .menu.flip-up.align-right{ transform-origin:bottom right; }
   .menu .m-head{ padding:8px 12px 4px; font-size:12px; font-weight:650; letter-spacing:.02em; color:var(--on-surface-variant); }
@@ -470,11 +383,12 @@
   .mini:hover{ background:var(--surface-container-highest); color:var(--primary); }
   .mini:active{ transform:scale(.95); }
   .mini:focus-visible{ outline:2px solid var(--primary); outline-offset:2px; }
-  .mini:disabled{ opacity:.45; cursor:default; }
   .mini .ms{ font-size:18px; transition:transform var(--dur-l) var(--spring); }
   .mini[aria-expanded="true"] .ms.chev{ transform:rotate(180deg); }
+  .mini:disabled{ opacity:.38; cursor:default; }
+  .mini.done{ color:var(--log-info); }
 
-  /* Preview expands smoothly (grid rows 0fr -> 1fr, no gap pop) */
+  /* Preview expands smoothly (grid rows 0fr -> 1fr) */
   .preview{ display:grid; grid-template-rows:0fr; transition:grid-template-rows var(--dur-l) var(--decel); }
   .preview.open{ grid-template-rows:1fr; }
   .preview > .clip{ overflow:hidden; min-height:0; }
@@ -591,7 +505,6 @@
     .head{ grid-template-columns:auto 1fr; }
     .tools{ grid-column:1 / -1; padding-left:44px; }
     .strat-btn{ max-width:calc(100vw - 96px); }
-    /* Keep the logs sheet header from squeezing on narrow phones */
     .logs-head{ grid-template-columns:auto 1fr; }
     .logs-tabs{ grid-column:1 / -1; justify-content:flex-end; }
   }
@@ -652,7 +565,6 @@
           </button>
         </div>
       </div>
-      <!-- Appears after a URL fetch: saves the fetched page to disk as a real .html file -->
       <button class="btn" id="saveHtmlBtn" type="button" hidden>
         <span class="ms" aria-hidden="true">save</span>
         Save .html
@@ -762,6 +674,9 @@
 
 <div class="snack" id="snack" role="status" aria-live="polite"></div>
 
+<!-- Workshop: site patches from ./Patch/*.json (pure data — loads before the app script) -->
+<script src="./Patch/omi-workshop.js"></script>
+
 <script>
 (() => {
   const $ = (sel) => document.querySelector(sel);
@@ -826,47 +741,24 @@
   const FETCH_SHARE = 85;     // fetching = 0–85 %, packing = 85–100 %
 
   /* CORS relays — used ONLY when direct fetches are blocked (CORS).
-     These are third-party public services: the relay host sees the URL you paste.
+     Third-party public services: the relay host sees the URL you paste.
      Every relay attempt is logged before it happens. Set USE_RELAYS = false to disable.
-     The chain is ROUTED BY MEDIA KIND: image CDNs (Discord, Tenor, Giphy, Gyazo, imgbb…)
-     get the wsrv.nl image proxy first; pages and other files get the text relays.
-       · wsrv.nl    — image proxy, CORS-open, keyless. The one that actually works for
-                      cdn.discordapp.com/attachments/… and media.discordapp.net.
-       · r.jina.ai  — reader proxy returning the page as cleaned text with CORS headers.
+       · corsproxy.io REMOVED — keyless URLs now 403/401; API key required.
+       · codetabs REMOVED — shut down June 30, 2026.
+       · cors.dev — keyless GET/HEAD for public hosts (1 MiB / 10 s per response).
        · allorigins — unmetered but intermittently throws 520/522 bursts.
-       · corsfix    — keyless generic proxy for public hosts.
-       · thingproxy — last resort; caps responses at ~100 KB.
-     Then the Wayback Machine as a final page fallback (see fetchTextWithRetries).
-     Late-2026 state: corsproxy.io removed (keyless 403/401), codetabs removed (shut down
-     June 30, 2026), cors.dev dropped (rejects proxy-origin referrers). */
+       · r.jina.ai — reader proxy returning the page as cleaned text with CORS headers.
+       · thingproxy — last resort; caps responses at ~100 KB. */
   const USE_RELAYS = true;
   const RELAY_TRIES = 2;
-  const IMG_EXT_RE  = /\.(png|jpe?g|gif|webp|avif|bmp|ico|tiff?|svg)(?=$|[?#])/i;
-  const IMG_HOST_RE = /(cdn\.discordapp\.com|media\.discordapp\.net|images-ext-\d+\.discordapp\.net|tenor\.com|giphy\.com|gyazo\.com|i\.ibb\.co|pbs\.twimg\.com|cdn\.bsky\.app|media\.tenor\.com)/i;
-  const isImageUrl = (u) => IMG_EXT_RE.test(u) || IMG_HOST_RE.test(u);
-  /* Discord images-ext-N.discordapp.net/external/<token>/<https://original> wraps an external
-     image — pull the original out, it is often a host that answers direct fetches. */
-  function unwrapDiscordExternal(u) {
-    const m = /images-ext-\d+\.discordapp\.net\/external\/[^/]+\/(https?%3A%2F%2F.*)$/i.exec(u);
-    if (!m) return null;
-    try { return decodeURIComponent(m[1]); } catch { return null; }
-  }
-  /* Discord signed links carry ?ex=<hex expiry>; once it passes the URL 404s anywhere. */
-  function isExpiredSigned(u) {
-    const m = /[?&]ex=([0-9a-f]+)/i.exec(u);
-    if (!m) return false;
-    const secs = parseInt(m[1], 16);
-    return Number.isFinite(secs) && secs * 1000 < Date.now();
-  }
   const RELAYS = [
-    { name: 'wsrv.nl image proxy', image: true, wrap: (u) => 'https://wsrv.nl/?url=' + encodeURIComponent(u) },
-    { name: 'r.jina.ai reader',    wrap: (u) => 'https://r.jina.ai/' + u },
-    { name: 'allorigins',          wrap: (u) => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u) },
-    { name: 'corsfix',             wrap: (u) => 'https://proxy.corsfix.com/?' + u },
-    { name: 'thingproxy',          wrap: (u) => 'https://thingproxy.freeboard.io/fetch/' + u }
+    { name: 'r.jina.ai reader', wrap: (u) => 'https://r.jina.ai/' + u },
+    { name: 'cors.dev',         wrap: (u) => 'https://cors.dev/' + u },
+    { name: 'allorigins',       wrap: (u) => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u) },
+    { name: 'thingproxy',       wrap: (u) => 'https://thingproxy.freeboard.io/fetch/' + u }
   ];
 
-  const KIND_ICON = { image: 'image', video: 'movie', audio: 'audiotrack' };
+const KIND_ICON = { image: 'image', video: 'movie', audio: 'audiotrack' };
   const TEXT_EXT = /\.(html?|xhtml|txt|md|markdown|py|js|mjs|ts|jsx|tsx|css|json|xml|ya?ml|toml|csv|tsv|ini|conf|cfg|log|srt|vtt|php|rb|go|rs|java|sh|bat|ps1|m3u8?|pls|asx|har|eml|rtf)(?=$|[?#])/i;
   const STRAT_NAME = { direct: 'direct fetch', html: 'temporary .html import', pdf: 'temporary .pdf import' };
   const STRAT_LABEL = {
@@ -874,6 +766,36 @@
     html:   'Save as .html temporarily, then index',
     pdf:    'Save as .pdf temporarily, then index'
   };
+
+  /* ---------- Workshop: site patches from ./Patch/*.json (pure data, no code runs) ----------
+     A patch can rewrite the URL (normalize), prefer/add relays, or skip the direct channel.
+     Loaded from the companion omi-workshop.js script tag placed just above this script. */
+  const WORKSHOP_CFG = { owner: 'nyachisylvee', repo: 'OpenApps' };
+  let WORKSHOP_READY = null;
+  function bootWorkshop() {
+    if (WORKSHOP_READY || !window.OMIWorkshop) return;
+    WORKSHOP_READY = window.OMIWorkshop.load(WORKSHOP_CFG).then((rep) => {
+      rep.notes.forEach(n => addLog('INFO', 'workshop', n));
+      if (rep.count) addLog('INFO', 'workshop', `${rep.count} patch(es) active from ${rep.files} file(s)`);
+    }).catch(() => {});
+  }
+  async function wsNormalize(rawUrl) {
+    if (!window.OMIWorkshop) return rawUrl;
+    bootWorkshop();
+    if (WORKSHOP_READY) { try { await WORKSHOP_READY; } catch {} }
+    const out = window.OMIWorkshop.normalize(rawUrl);
+    if (out !== rawUrl) addLog('INFO', 'workshop', `URL normalized: ${out}`);
+    const note = window.OMIWorkshop.noteFor(out);
+    if (note) addLog('INFO', 'workshop', note);
+    return out;
+  }
+  function wsRelays(target, base) {
+    if (!window.OMIWorkshop) return base;
+    return [...window.OMIWorkshop.orderRelays(target, base), ...window.OMIWorkshop.extraRelays(target)];
+  }
+  function wsSkipDirect(target) {
+    return !!(window.OMIWorkshop && window.OMIWorkshop.skipDirect(target));
+  }
 
   /* ---------- Icon font check (hides ligature text if unavailable) ---------- */
   const ICON_FONT = '24px "Material Symbols Rounded"';
@@ -1059,7 +981,7 @@
   }
 
   function cleanToken(t) {
-    return t.replace(/[.,;:!?)\]}>\'"`]+$/, '').replace(/^[\'"`(]+/, '');
+    return t.replace(/[.,;:!?)\]}>'"`]+$/, '').replace(/^['"`(]+/, '');
   }
   function normalize(raw, base) {
     let value = cleanToken(String(raw ?? '').trim());
@@ -1263,7 +1185,6 @@
         el.controls = true;
         el.preload = 'metadata';
         el.playsInline = true;
-        /* A media tag needs no CORS: Discord video still plays even though fetch() can't read it. */
       } else {
         el = document.createElement('audio');
         el.controls = true;
@@ -1351,16 +1272,37 @@
         setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1400);
       });
 
-      /* Single-file download — sits right beside Copy: fetches just this link (through the
-         same direct → relay chain as Download all) and saves it straight to disk. */
-      const dlBtn = document.createElement('button');
-      dlBtn.className = 'mini';
-      dlBtn.type = 'button';
-      dlBtn.setAttribute('aria-label', 'Download this file');
-      dlBtn.innerHTML = `<span class="ms" aria-hidden="true">download</span>Download`;
-      dlBtn.addEventListener('click', () => downloadSingle(link, dlBtn));
+      /* Download this one link through the same channel chain as Download all */
+      const oneBtn = document.createElement('button');
+      oneBtn.className = 'mini';
+      oneBtn.type = 'button';
+      oneBtn.textContent = 'Download';
+      oneBtn.addEventListener('click', async () => {
+        if (oneBtn.disabled) return;
+        oneBtn.disabled = true;
+        const prev = oneBtn.textContent;
+        oneBtn.textContent = 'Saving…';
+        const label = link.url.length > 80 ? link.url.slice(0, 77) + '…' : link.url;
+        const ctrl = new AbortController();
+        const got = await fetchOneBytesWithRelays(link.url, label, ctrl);
+        if (got) {
+          saveBlob(new Blob([got.bytes], { type: got.type || 'application/octet-stream' }),
+                   uniqueName(fileNameFor(link.url, links.indexOf(link), got.type), new Set()));
+          addLog('INFO', 'fetch', `Saved 1 file (${got.via})`);
+          snack('Saved 1 file');
+          oneBtn.textContent = 'Saved';
+          oneBtn.classList.add('done');
+          setTimeout(() => { oneBtn.textContent = prev; oneBtn.classList.remove('done'); }, 1600);
+        } else {
+          oneBtn.textContent = 'Failed';
+          addLog('ERR', 'fetch', `Single download failed — ${label}`);
+          snack('Could not fetch that link — see Logs');
+          setTimeout(() => { oneBtn.textContent = prev; }, 1600);
+        }
+        oneBtn.disabled = false;
+      });
 
-      tools.append(previewBtn, copyBtn, dlBtn);
+      tools.append(previewBtn, copyBtn, oneBtn);
       head.append(kind, a, tools);
 
       const preview = document.createElement('div');
@@ -1391,24 +1333,6 @@
     addLog('INFO', 'scan', lastSourceName
       ? `Indexed ${links.length} link${links.length === 1 ? '' : 's'} from ${lastSourceName}`
       : `Indexed ${links.length} link${links.length === 1 ? '' : 's'} from pasted text`);
-
-    /* Discord / CDN extras: unwrap images-ext (adds the original source as a second link when
-       it carries a media extension) and flag expired signed links in the log. */
-    const extra = [];
-    for (const l of links) {
-      if (/images-ext-\d+\.discordapp\.net\/external\//i.test(l.url)) {
-        const orig = unwrapDiscordExternal(l.url);
-        if (orig && kindOf(orig) && !links.some(x => x.url === orig) && !extra.some(x => x.url === orig)) {
-          extra.push({ url: orig, kind: kindOf(orig) });
-          addLog('INFO', 'scan', `Unwrapped a Discord image proxy link to its original: ${orig.slice(0, 90)}`);
-        }
-      }
-      if (isExpiredSigned(l.url)) {
-        addLog('WARN', 'scan', `Expired signed URL (Discord ?ex= is in the past) — likely 404s anywhere: ${l.url.slice(0, 90)}`);
-      }
-    }
-    if (extra.length) links = links.concat(extra);
-
     if (links.length === 0 && fromFetch) {
       addLog('WARN', 'scan', 'No media links found in the fetched page — its media may load via JavaScript. "Save .html" above keeps a copy you can open in a browser.');
     }
@@ -1526,14 +1450,12 @@
   }
 
   /* ---------- Fetch channels (tried in order, all logged) ----------
-     Channel 1 — MediaWiki API: Fandom / Wikipedia / any wiki with "/wiki/…" paths exposes a
-                 CORS-enabled api.php (origin=* works from ANY web page, no relay needed).
+     Channel 1 — Site APIs that are CORS-open by design (MediaWiki api.php for wikis).
      Channel 2 — Direct in-browser fetch (works when the target sends CORS headers).
                  NOTE: a page cannot set a custom User-Agent — it is a FORBIDDEN header the
                  browser strips. UA is not why fetches fail anyway; CORS is (Origin-based).
-     Channel 3 — Public CORS relays (third-party hop, logged before each use), routed by
-                 media kind (image proxy for CDN images, reader/raw proxies for pages).
-     Channel 4 — Wayback Machine snapshot (last resort for pages). */
+     Channel 3 — Public CORS relays (workaround — third-party hop, each use logged).
+     A Workshop patch may reorder/extend the relay list or skip channel 2 entirely. */
   const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
   function mediawikiCandidate(url) {
@@ -1591,28 +1513,32 @@
       addLog('WARN', 'mediawiki', 'wiki API did not answer — falling through to the usual channels');
     }
 
-    // Channel 2: direct in-browser fetch (works when the target sends CORS headers)
-    for (let attempt = 1; attempt <= TRIES; attempt++) {
-      try {
-        const res = await fetch(target, Object.assign({ mode: 'cors', credentials: 'omit' }, extraOpts || {}));
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const text = await res.text();
-        const ctype = res.headers.get('content-type') || '';
-        return { text, ctype, finalUrl: res.url || target, via: 'direct' };
-      } catch (err) {
-        errors.push(`direct try ${attempt}: ${err.message}`);
-        if (attempt < TRIES) {
-          addLog('WARN', 'fetch', `Retrying ${target} (${attempt + 1}/${TRIES}) — ${err.message}`);
-          await sleep(BACKOFF_MS);
+    // Channel 2: direct in-browser fetch — a Workshop patch can skip it (skipDirect)
+    if (!wsSkipDirect(target)) {
+      for (let attempt = 1; attempt <= TRIES; attempt++) {
+        try {
+          const res = await fetch(target, Object.assign({ mode: 'cors', credentials: 'omit' }, extraOpts || {}));
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const text = await res.text();
+          const ctype = res.headers.get('content-type') || '';
+          return { text, ctype, finalUrl: res.url || target, via: 'direct' };
+        } catch (err) {
+          errors.push(`direct try ${attempt}: ${err.message}`);
+          if (attempt < TRIES) {
+            addLog('WARN', 'fetch', `Retrying ${target} (${attempt + 1}/${TRIES}) — ${err.message}`);
+            await sleep(BACKOFF_MS);
+          }
         }
       }
+    } else {
+      addLog('INFO', 'workshop', 'Skipping direct fetch for this host (patch says it never works)');
     }
 
     // Channel 3: public CORS relays (workaround — third-party hop, logged before each use)
     if (USE_RELAYS) {
       addLog('WARN', 'fetch', 'Direct fetch blocked (likely CORS) — trying public CORS relays (third-party)');
-      for (const relay of RELAYS) {
-        if (relay.image) continue;              // image proxies only serve media links, not pages
+      const relayList = wsRelays(target, RELAYS);
+      for (const relay of relayList) {
         for (let attempt = 1; attempt <= RELAY_TRIES; attempt++) {
           if (attempt === 1) addLog('WARN', 'fetch', `Relay ${relay.name}: the URL is sent to ${relay.name} (attempt ${attempt}/${RELAY_TRIES})`);
           try {
@@ -1628,30 +1554,6 @@
           }
         }
       }
-
-      // Channel 4: Wayback Machine snapshot (public, CORS-open; also rescues expired signed URLs)
-      try {
-        addLog('WARN', 'fetch', 'Relays exhausted — trying the Wayback Machine for an archived copy');
-        const availRes = await fetch('https://archive.org/wayback/available?url=' + encodeURIComponent(target),
-                                     { mode: 'cors', credentials: 'omit' });
-        if (availRes.ok) {
-          const avail = await availRes.json();
-          const snap = avail?.archived_snapshots?.closest?.url;
-          if (snap) {
-            const r2 = await fetch(snap, { mode: 'cors', credentials: 'omit' });
-            if (r2.ok) {
-              const text = await r2.text();
-              if (text.trim()) {
-                addLog('INFO', 'fetch', 'Success via Wayback Machine snapshot (archived copy)');
-                return { text, ctype: r2.headers.get('content-type') || '', finalUrl: target, via: 'wayback' };
-              }
-            }
-          }
-        }
-      } catch (err) {
-        errors.push('wayback: ' + err.message);
-      }
-
       addLog('WARN', 'fetch', 'All relays failed — public relays go down and some sites block proxy IPs entirely. Try again later, or save the page from your browser and drop the .html file here.');
     }
 
@@ -1856,14 +1758,17 @@
   });
 
   async function fetchUrl() {
-    const target = urlEl.value.trim();
-    if (!/^https?:\/\//i.test(target)) { snack('Enter a full http(s) URL'); return; }
+    const rawTarget = urlEl.value.trim();
+    if (!/^https?:\/\//i.test(rawTarget)) { snack('Enter a full http(s) URL'); return; }
     if (busy) return;
     busy = true;
     urlGo.disabled = true;
     fetchLoad.hidden = false;
 
     try {
+      // Workshop first: a patch may rewrite the URL (e.g. AO3 → view_full_work=true)
+      const target = await wsNormalize(rawTarget);
+
       // A direct media URL (.mp4, .jpg…) is indexed as one link, like a local import would find it.
       const directKind = kindOf(target);
       if (directKind && !TEXT_EXT.test(target)) {
@@ -1904,6 +1809,102 @@
       urlGo.disabled = false;
       fetchLoad.hidden = true;
     }
+  }
+
+  /* ---------- Image-friendly relays for the DOWNLOAD side ----------
+     Big image CDNs (Discord attachments, Tenor, i.ibb.co…) block CORS for byte reads.
+     These image proxies are CORS-open; pages/text still use the text-relay chain. */
+  const IMG_HOST_RE = /(discordapp\.(net|com)\/attachments|media\.discordapp\.net|images-ext-\d+\.discordapp\.net|tenor\.com|giphy\.com|gyazo\.com|ibb\.co|twimg\.com|bsky\.app)/i;
+  const IMG_EXT_RE = /\.(png|jpe?g|gif|webp|avif|bmp|ico|svg)(?=$|[?#])/i;
+  const isImage = (u) => IMG_EXT_RE.test(u) || IMG_HOST_RE.test(u);
+  const IMAGE_RELAYS = [
+    { name: 'wsrv.nl image proxy', wrap: (u) => 'https://wsrv.nl/?url=' + encodeURIComponent(u) }
+  ];
+
+  /* Unwrap Discord's images-ext-N.external proxy links to the original CORS-friendly URL */
+  function discordUnwrap(url) {
+    const m = /^https?:\/\/images-ext-\d+\.discordapp\.net\/external\/[^/]+\/(https?:\/\/.+)$/i.exec(url);
+    return m ? m[1] : null;
+  }
+  function extraLinksFor(url) {
+    const out = [];
+    if (IMG_HOST_RE.test(url)) {
+      const inner = discordUnwrap(url);
+      if (inner && kindOf(inner)) {
+        out.push({ url: inner, kind: kindOf(inner) });
+        addLog('INFO', 'scan', `Discord external proxy — original link added: ${inner}`);
+      }
+    }
+    return out;
+  }
+
+  /* ---------- Per-link fetch with retries (exact accounting, never guessed) ---------- */
+  async function fetchOneBytes(url, label) {
+    if (/^data:/i.test(url)) {
+      const d = dataUrlToBytes(url);
+      if (!d) { addLog('ERR', 'fetch', `Skipped ${label} — malformed data URI`); return null; }
+      return { bytes: d.bytes, type: d.type, via: 'inline' };
+    }
+
+    const errors = [];
+    for (let attempt = 1; attempt <= TRIES; attempt++) {
+      if (aborted) { errors.push('cancelled'); break; }
+      try {
+        const res = await fetch(url, {
+          mode: 'cors',
+          credentials: 'omit',
+          signal: abortCtrl ? abortCtrl.signal : undefined
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const bytes = new Uint8Array(await res.arrayBuffer());
+        return { bytes, type: res.headers.get('content-type') || '', via: 'direct' };
+      } catch (err) {
+        if (aborted) { errors.push('cancelled'); break; }
+        errors.push(`try ${attempt}: ${err.message}`);
+        if (attempt < TRIES) {
+          addLog('WARN', 'fetch', `Retrying ${label} (${attempt + 1}/${TRIES}) — ${err.message}`);
+          await sleep(BACKOFF_MS);
+        }
+      }
+    }
+
+    if (!aborted) {
+      addLog('ERR', 'fetch', `Skipped ${label} — ${errors.join(' · ')}`);
+    }
+    return null;
+  }
+
+  /* fetchOneBytes + relay fallback (images via wsrv.nl, other bytes via text relays) */
+  async function fetchOneBytesWithRelays(url, label, ctrl) {
+    const keepAbort = abortCtrl, keepAborted = aborted;
+    if (ctrl) { abortCtrl = ctrl; }
+    let got = null;
+    try {
+      got = await fetchOneBytes(url, label);
+    } finally {
+      abortCtrl = keepAbort;
+      aborted = keepAborted;
+    }
+    if (got) return got;
+
+    if (!USE_RELAYS) return null;
+    const chain = isImage(url) ? [...IMAGE_RELAYS, ...RELAYS.slice(0, 1)] : RELAYS.slice(0, 3);
+    for (const relay of chain) {
+      if (aborted) return null;
+      try {
+        addLog('WARN', 'fetch', `Relay ${relay.name}: fallback for ${label}`);
+        const res = await fetch(relay.wrap(url), { mode: 'cors', credentials: 'omit', cache: 'no-store' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const bytes = new Uint8Array(await res.arrayBuffer());
+        if (!bytes.length) throw new Error('empty body');
+        const type = res.headers.get('content-type') || '';
+        addLog('INFO', 'fetch', `Fetched ${label} via relay ${relay.name}`);
+        return { bytes, type, via: 'relay:' + relay.name };
+      } catch (err) {
+        addLog('WARN', 'fetch', `Relay ${relay.name} fallback failed — ${err.message}`);
+      }
+    }
+    return null;
   }
 
   /* ---------- Archive writers ---------- */
@@ -2123,91 +2124,6 @@
     dlLabel.textContent = 'Download all';
   }
 
-  /* ---------- Per-link fetch with retries (exact accounting, never guessed) ----------
-     Direct first; if CORS blocks it, relays routed by media kind: image proxies (wsrv.nl)
-     first for images, then the generic relays. Every hop is logged. `ctrl` lets a single
-     per-card download pass its own AbortController instead of the bulk one. */
-  async function fetchOneBytes(url, label, ctrl = abortCtrl) {
-    const isAborted = () => !!(ctrl && ctrl.signal.aborted);
-    if (/^data:/i.test(url)) {
-      const d = dataUrlToBytes(url);
-      if (!d) { addLog('ERR', 'fetch', `Skipped ${label} — malformed data URI`); return null; }
-      return { bytes: d.bytes, type: d.type, via: 'inline' };
-    }
-    if (isExpiredSigned(url)) {
-      addLog('WARN', 'fetch', `${label} — the signed token (?ex=) has expired; trying anyway`);
-    }
-
-    const errors = [];
-    const signal = () => (ctrl ? ctrl.signal : undefined);
-    for (let attempt = 1; attempt <= TRIES; attempt++) {
-      if (isAborted()) { errors.push('cancelled'); break; }
-      try {
-        const res = await fetch(url, { mode: 'cors', credentials: 'omit', signal: signal() });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const bytes = new Uint8Array(await res.arrayBuffer());
-        return { bytes, type: res.headers.get('content-type') || '', via: 'direct' };
-      } catch (err) {
-        if (isAborted()) { errors.push('cancelled'); break; }
-        errors.push(`try ${attempt}: ${err.message}`);
-        if (attempt < TRIES) {
-          addLog('WARN', 'fetch', `Retrying ${label} (${attempt + 1}/${TRIES}) — ${err.message}`);
-          await sleep(BACKOFF_MS);
-        }
-      }
-    }
-
-    // Direct failed — try relays (third-party hops). wsrv.nl first for images; generic next.
-    if (!isAborted() && USE_RELAYS) {
-      addLog('WARN', 'fetch', `Direct fetch blocked for ${label} (likely CORS) — trying relays (third-party)`);
-      const list = isImageUrl(url) ? RELAYS : RELAYS.filter(r => !r.image);
-      for (const relay of list) {
-        if (isAborted()) break;
-        try {
-          addLog('INFO', 'fetch', `Relay ${relay.name}: sending ${label}`);
-          const res = await fetch(relay.wrap(url), { mode: 'cors', credentials: 'omit', signal: signal() });
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          const bytes = new Uint8Array(await res.arrayBuffer());
-          if (!bytes.length) throw new Error('empty body');
-          // Image proxies may re-encode; prefer what the relay says, fall back to the URL ext
-          const ctype = res.headers.get('content-type') || '';
-          return { bytes, type: ctype, via: 'relay:' + relay.name };
-        } catch (err) {
-          if (isAborted()) { errors.push('cancelled'); break; }
-          errors.push(`${relay.name}: ${err.message}`);
-          addLog('WARN', 'fetch', `Relay ${relay.name} failed for ${label} — ${err.message}`);
-        }
-      }
-    }
-
-    if (!isAborted()) {
-      addLog('ERR', 'fetch', `Skipped ${label} — ${errors.join(' · ')}`);
-    }
-    return null;
-  }
-
-  /* ---------- Single-file download (per-card Download button) ---------- */
-  async function downloadSingle(link, btn) {
-    if (btn.disabled) return;
-    btn.disabled = true;
-    const ctrl = new AbortController();
-    const label = link.url.length > 80 ? link.url.slice(0, 77) + '…' : link.url;
-    try {
-      const got = await fetchOneBytes(link.url, label, ctrl);
-      if (!got) { snack('Could not fetch that link — see Logs'); return; }
-      const used = new Set();
-      const name = uniqueName(fileNameFor(link.url, 0, got.type), used);
-      saveBlob(new Blob([got.bytes], { type: got.type || 'application/octet-stream' }), name);
-      addLog('INFO', 'core', `Saved single file ${name} (${(got.bytes.length / 1024).toFixed(0)} KB, ${got.via})`);
-      snack(`Saved ${name}`);
-    } catch (err) {
-      addLog('ERR', 'core', `Single download failed for ${label} — ${err.message}`);
-      snack('Download failed — see Logs');
-    } finally {
-      btn.disabled = false;
-    }
-  }
-
   /* ---------- Download all (Proton Drive style flow) ---------- */
   function stamp() {
     const d = new Date();
@@ -2234,7 +2150,7 @@
       if (aborted) return null;
       const url = links[i].url;
       const label = url.length > 80 ? url.slice(0, 77) + '…' : url;
-      const got = await fetchOneBytes(url, label);
+      const got = await fetchOneBytesWithRelays(url, label, null);
       if (got) addLog('INFO', 'fetch', `Fetched ${label} (${(got.bytes.length / 1024).toFixed(0)} KB, ${got.via})`);
       done++;
       tick();
