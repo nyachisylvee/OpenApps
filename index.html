@@ -1,61 +1,21 @@
 <!doctype html>
 <!--
-  OpenApps — Material 3 Expressive launcher (dark charcoal seed)
-  Drop this as index.html at your repo ROOT (next to the HTMLs/ folder):
-      repo/
-        index.html          <- this launcher
-        HTMLs/
-          OpenMediaIndexer.html
-          OpenMaps.html
-          ...
+  OpenApps — single-file launcher for HTML apps hosted in a GitHub repo's HTMLs/ folder.
+  Charcoal Material 3 Expressive (Google Sans Flex + Material Symbols Rounded).
 
-  HOW DISCOVERY WORKS
-    GitHub Pages / Cloudflare Workers / any static host cannot list folders, so
-    the launcher asks the public GitHub contents API instead:
-        api.github.com/repos/OWNER/REPO/contents/HTMLs
-    OWNER/REPO comes from, in order:
-      1. CONFIG.owner / CONFIG.repo below (fill these in for Cloudflare, etc.)
-      2. ?repo=owner/repo in the page URL
-      3. auto-detection on *.github.io (user.github.io/REPO/...)
-    Nothing detected -> a small setup card asks for owner/repo once and writes
-    it into the URL (?repo=...).
-    Any .html added to HTMLs/ shows up as a card automatically (index.html and
-    files starting with "_" are skipped). Real <title> and <meta description>
-    are read from the first bytes of each app via raw.githubusercontent.com
-    (CDN, not API-rate-limited; with a token, via the git blob API instead).
+  Defaults: User "nyachisylvee", Repo "OpenApps", dir "HTMLs" — works out of the box with no config.
+  Anyone can point it at their own repo: "Change repo" button (or the button beside the
+  "Repository not detected" message), or append ?repo=owner/repo, or edit CONFIG below.
 
-  GITHUB RATE LIMITS (the "Rate limited / 403" problem) --------------------
-    Unauthenticated GitHub API = 60 requests/hour per IP (shared IPs run out
-    fast). Three things keep this launcher under that:
-      1. ONE API call per visit (contents listing) - titles/descriptions come
-         from the CDN, not the API.
-      2. ETag caching in sessionStorage: the next visit sends If-None-Match,
-         GitHub answers 304 "not modified", and 304s are NOT counted against
-         the rate limit.
-      3. An optional token (setup card, or CONFIG.token): Authorization: Bearer
-         raises the limit to 5,000 req/hour and unlocks private repos. The token
-         is stored only in this browser's localStorage; leave it empty to keep
-         the page storage-free. Same trick the M3E Shell example uses.
-    The 403 message now says when the limit resets (x-ratelimit-reset), and the
-    status chip warns when the remaining quota is low.
+  Detection order: ?repo=owner/repo → *.github.io/<repo> hostname → CONFIG defaults → setup card.
 
-  FALLBACKS
-    - Private repo, rate-limited, or offline: the built-in manifest list is
-      used instead. Edit CONFIG.manifest to match your files.
+  How it lists files: GitHub Pages cannot list folders, so this calls the public GitHub contents
+  API once (api.github.com/repos/OWNER/REPO/contents/HTMLs). Public repos only for anonymous
+  calls; 60 req/hour per IP → ETag + If-None-Match + sessionStorage means repeat visits are free
+  (304s don't count against the limit). Optional token raises the limit to 5,000/hour.
 
-  No trackers, no cookies. Outbound requests: Google Fonts (delete the two
-  <link> groups for a fully hermetic copy), api.github.com (once; ETag-cached),
-  raw.githubusercontent.com (first bytes of each app).
-
-  LICENSING ----------------------------------------------------------------
-    Code + styles: MIT License (Apache-2.0 for larger projects: permissive,
-    plus explicit patent grant and NOTICE requirements). Add a LICENSE file
-    with your name + year to the repo root.
-    Google Sans Flex: proprietary Google font - keep it as the hosted Google
-    Fonts CSS link; don't bundle/redistribute the font files. Check its
-    license page before self-hosting.
-    Material Symbols: Apache-2.0.
----------------------------------------------------------------------------
+  Licensing: code + styles MIT (Apache-2.0 swap fine). Google Sans Flex: check its own license
+  before self-hosting. Material Symbols: Apache-2.0.
 -->
 <html lang="en">
 <head>
@@ -69,28 +29,25 @@
 <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&display=block" rel="stylesheet">
 
 <style>
-  /* ---------- Tokens (dark charcoal seed, light + dark from OS) ---------- */
+  /* ---------- Charcoal tokens (light + dark from OS) ---------- */
   :root{
     color-scheme: light;
-    --primary:#3F4245;              --on-primary:#FFFFFF;
-    --primary-container:#E1E2E0;    --on-primary-container:#1E2022;
-    --secondary-container:#E4E3E1;  --on-secondary-container:#242526;
-    --tertiary-container:#DEDDDB;   --on-tertiary-container:#232423;
+    --primary:#4A5158;             --on-primary:#FFFFFF;
+    --primary-container:#D6DBE0;   --on-primary-container:#171C21;
+    --secondary-container:#DCE1E6; --on-secondary-container:#1A1C1E;
+    --tertiary-container:#D3DEE5;  --on-tertiary-container:#151C21;
 
-    --surface:#F9F9F7;              --on-surface:#1B1C1A;
+    --surface:#F7F8F9;             --on-surface:#1B1D1F;
     --surface-container-lowest:#FFFFFF;
-    --surface-container-low:#F3F3F1;
-    --surface-container:#EDEDEB;
-    --surface-container-high:#E7E7E5;
-    --surface-container-highest:#E1E1DF;
-    --on-surface-variant:#47494B;
-    --outline-variant:#C6C8C4;
-
-    --inverse-surface:#2F3130;      --inverse-on-surface:#F1F1EF;
+    --surface-container-low:#F1F2F4;
+    --surface-container:#EBECEE;
+    --surface-container-high:#E5E7E9;
+    --surface-container-highest:#DFE1E4;
+    --on-surface-variant:#44474A;
+    --outline-variant:#C4C7CA;
     --error:#B3261E;
 
     --shape-s:12px; --shape-m:16px; --shape-l:24px; --shape-xl:28px;
-
     --spring:cubic-bezier(.34,1.56,.64,1);
     --emph:cubic-bezier(.2,0,0,1);
     --decel:cubic-bezier(.05,.7,.1,1);
@@ -101,243 +58,177 @@
   @media (prefers-color-scheme: dark){
     :root{
       color-scheme: dark;
-      --primary:#C5C7C7;             --on-primary:#2F3234;
-      --primary-container:#46494C;   --on-primary-container:#E2E3E3;
-      --secondary-container:#40444A; --on-secondary-container:#E2E4E5;
-      --tertiary-container:#45484A;  --on-tertiary-container:#E1E2E0;
+      --primary:#B9C1C9;             --on-primary:#27313A;
+      --primary-container:#333A40;   --on-primary-container:#DCE3EA;
+      --secondary-container:#3A3F45; --on-secondary-container:#E2E6EA;
+      --tertiary-container:#37424A;  --on-tertiary-container:#D8E3EB;
 
-      --surface:#151617;             --on-surface:#E3E4E2;
-      --surface-container-lowest:#101111;
-      --surface-container-low:#1D1F1F;
-      --surface-container:#232525;
-      --surface-container-high:#2D2F30;
-      --surface-container-highest:#383A3B;
-      --on-surface-variant:#C4C6C4;
-      --outline-variant:#474A4A;
-
-      --inverse-surface:#E3E4E2;     --inverse-on-surface:#2F3130;
+      --surface:#17191B;             --on-surface:#E2E4E6;
+      --surface-container-lowest:#111314;
+      --surface-container-low:#1D1F21;
+      --surface-container:#222427;
+      --surface-container-high:#2B2E31;
+      --surface-container-highest:#36393C;
+      --on-surface-variant:#C3C7CB;
+      --outline-variant:#44474A;
       --error:#F2B8B5;
     }
   }
 
   *{ box-sizing:border-box; }
   body{
-    margin:0;
-    font-family:var(--font);
-    font-size:16px; line-height:1.5;
-    color:var(--on-surface);
-    background:var(--surface);
+    margin:0; font-family:var(--font); font-size:16px; line-height:1.5;
+    color:var(--on-surface); background:var(--surface);
     -webkit-font-smoothing:antialiased;
   }
-  .app{ max-width:900px; margin:0 auto; padding:40px 16px 64px; display:grid; gap:20px; }
-  h1{ margin:0; font-size:clamp(28px,6vw,38px); font-weight:750; line-height:1.1; letter-spacing:-.02em; }
-  .sub{ margin:8px 0 0; max-width:56ch; font-size:15px; color:var(--on-surface-variant); }
+  .app{ max-width:1040px; margin:0 auto; padding:32px 16px 64px; display:grid; gap:20px; }
+  h1{ margin:0; font-size:clamp(26px,5vw,32px); font-weight:750; letter-spacing:-.02em; line-height:1.15; }
+  .sub{ margin:6px 0 0; max-width:56ch; font-size:15px; color:var(--on-surface-variant); }
 
-  /* ---------- Icons ---------- */
   .ms{
-    font-family:"Material Symbols Rounded";
-    font-weight:normal; font-style:normal;
-    font-size:24px; line-height:1;
-    letter-spacing:normal; text-transform:none;
-    display:inline-block; white-space:nowrap; word-wrap:normal;
-    direction:ltr; -webkit-font-smoothing:antialiased;
+    font-family:"Material Symbols Rounded"; font-weight:normal; font-style:normal;
+    font-size:24px; line-height:1; letter-spacing:normal; text-transform:none;
+    display:inline-block; white-space:nowrap; word-wrap:normal; direction:ltr;
+    -webkit-font-smoothing:antialiased;
     font-variation-settings:'FILL' 0,'wght' 500,'GRAD' 0,'opsz' 24;
     user-select:none;
   }
   html:not(.icons-ready) .ms{ opacity:0; }
   html.no-icons .ms{ display:none; }
-  .ms.spin{ animation:spin 1.1s linear infinite; }
-  @keyframes spin{ to{ transform:rotate(360deg); } }
 
-  /* ---------- Search (M3 pill) ---------- */
-  .searchrow{ display:flex; align-items:center; gap:8px; }
-  .searchrow .wrap{ flex:1 1 auto; position:relative; display:flex; align-items:center; }
-  .searchrow .ms.lead{
-    position:absolute; left:16px; font-size:22px; color:var(--on-surface-variant); pointer-events:none;
-  }
-  .searchrow input{
-    width:100%; min-height:52px; padding:0 16px 0 48px;
-    font:inherit; font-size:15px;
-    color:var(--on-surface);
-    background:var(--surface-container);
-    border:1px solid var(--outline-variant);
-    border-radius:999px;
-    transition:border-color var(--dur) var(--emph), background var(--dur) var(--emph);
-  }
-  .searchrow input:hover{ background:var(--surface-container-high); }
-  .searchrow input:focus{
-    outline:2px solid var(--primary); outline-offset:2px;
-    border-color:var(--primary);
-    background:var(--surface-container-lowest);
-  }
-
-  /* ---------- Status row (chip + action) ---------- */
-  .statusrow{ display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
-  .status{
+  /* ---------- Status row (chip + change repo) ---------- */
+  .statusrow{ display:flex; align-items:center; flex-wrap:wrap; gap:10px; }
+  .chip{
     display:inline-flex; align-items:center; gap:8px;
-    min-height:36px; padding:4px 14px;
+    min-height:40px; padding:0 14px;
     border-radius:999px;
-    background:var(--surface-container);
-    color:var(--on-surface-variant);
-    font-size:13px; font-weight:600;
-    width:fit-content; max-width:100%;
+    background:var(--surface-container-high); color:var(--on-surface);
+    font-size:13.5px; font-weight:650;
+    max-width:100%;
   }
-  .status .ms{ font-size:18px; flex:none; }
-  .status.warn{ background:var(--tertiary-container); color:var(--on-tertiary-container); }
-  .status.err{ background:var(--tertiary-container); color:var(--error); }
+  .chip .ms{ font-size:18px; color:var(--on-surface-variant); }
+  .chip .spinner{ display:none; }
+  .chip.loading .spinner{
+    display:inline-block;
+    animation:spin 1.1s linear infinite;
+  }
+  .chip.loading .okicon{ display:none; }
+  .chip.warn{ background:var(--tertiary-container); color:var(--on-tertiary-container); }
+  .chip.err{ color:var(--error); }
+  .chip .chip-text{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  @keyframes spin{ to{ transform:rotate(360deg); } }
 
   .btn{
     display:inline-flex; align-items:center; justify-content:center; gap:8px;
-    min-height:40px; padding:0 16px;
-    border:0; border-radius:999px;
-    background:var(--secondary-container); color:var(--on-secondary-container);
-    font:650 13px/1 var(--font); cursor:pointer;
+    min-height:48px; padding:0 20px;
+    border:0; border-radius:24px; background:transparent; color:var(--primary);
+    font:650 14.5px/1 var(--font); cursor:pointer;
     transition:background var(--dur) var(--emph), transform var(--dur) var(--spring);
   }
-  .btn:hover{ background:color-mix(in oklab, var(--on-secondary-container) 10%, var(--secondary-container)); }
-  .btn:active{ transform:scale(.96); }
-  .btn:focus-visible{ outline:2px solid var(--primary); outline-offset:2px; }
-  .btn[hidden]{ display:none; }
-  .btn .ms{ font-size:18px; }
+  .btn:hover{ background:color-mix(in oklab, var(--primary) 10%, transparent); }
+  .btn:active{ transform:scale(.97); }
+  .btn:focus-visible{ outline:3px solid var(--primary); outline-offset:2px; }
+  .btn:disabled{ opacity:.38; cursor:default; }
+  .btn.filled{ background:var(--primary); color:var(--on-primary); }
+  .btn.filled:hover:not(:disabled){ background:color-mix(in oklab, #fff 12%, var(--primary)); }
+  .btn.tonal{ background:var(--secondary-container); color:var(--on-secondary-container); border-radius:var(--shape-m); }
+  .btn.tonal:hover{ background:color-mix(in oklab, var(--on-secondary-container) 10%, var(--secondary-container)); }
+  .btn .ms{ font-size:20px; }
+  .btn.small{ min-height:44px; padding:0 16px; font-size:14px; }
 
-  /* ---------- Setup card (shown when no repo can be detected) ---------- */
+  /* ---------- Setup card ---------- */
   .setup{
     background:var(--surface-container-low);
     border-radius:var(--shape-xl);
-    padding:20px;
-    display:grid; gap:14px;
-  }
-  .setup[hidden]{ display:none; }
-  .setup h2{ margin:0; font-size:17px; font-weight:700; }
-  .setup p{ margin:0; font-size:13px; color:var(--on-surface-variant); }
-  .setup .fields{ display:flex; flex-wrap:wrap; gap:10px; }
-  .setup input{
-    flex:1 1 160px; min-width:0; min-height:48px; padding:0 14px;
-    font:inherit; font-size:14px;
-    color:var(--on-surface);
-    background:var(--surface-container);
-    border:1px solid var(--outline-variant);
-    border-radius:14px;
-    transition:border-color var(--dur) var(--emph), background var(--dur) var(--emph);
-  }
-  .setup input:focus{
-    outline:2px solid var(--primary); outline-offset:2px;
-    border-color:var(--primary);
-    background:var(--surface-container-lowest);
-  }
-  .setup .btn{ min-height:48px; border-radius:999px; padding:0 22px; }
-
-  /* ---------- Cards grid ---------- */
-  .grid{
-    display:grid;
-    grid-template-columns:repeat(auto-fill, minmax(260px, 1fr));
-    gap:14px;
-  }
-  .app-card{
-    display:grid; grid-template-columns:auto 1fr auto; grid-template-rows:auto auto;
-    grid-template-areas:"icon title open" "icon desc open";
-    align-items:center; column-gap:14px; row-gap:2px;
-    padding:16px;
-    background:var(--surface-container-low);
-    border:1px solid var(--outline-variant);
-    border-radius:var(--shape-l);
-    color:inherit; text-decoration:none;
-    cursor:pointer; overflow:hidden;
-    transition:
-      transform var(--dur) var(--spring),
-      box-shadow var(--dur) var(--emph),
-      background var(--dur) var(--emph),
-      border-color var(--dur) var(--emph);
-    animation:rise var(--dur-l) var(--spring) both;
-  }
-  .app-card:hover{
-    background:var(--surface-container-high);
-    border-color:transparent;
-    transform:translateY(-2px);
-    box-shadow:0 6px 18px rgb(0 0 0 / .12);
-  }
-  .app-card:active{ transform:translateY(0) scale(.985); }
-  .app-card:focus-visible{ outline:3px solid var(--primary); outline-offset:2px; }
-  .tile{
-    grid-area:icon;
-    width:52px; height:52px;
-    display:grid; place-items:center;
-    border-radius:16px;
-    background:var(--primary-container); color:var(--on-primary-container);
-  }
-  .tile .ms{ font-size:28px; font-variation-settings:'FILL' 1,'wght' 500,'GRAD' 0,'opsz' 24; }
-  .app-card:nth-child(4n+2) .tile{ background:var(--secondary-container); color:var(--on-secondary-container); }
-  .app-card:nth-child(4n+3) .tile{ background:var(--tertiary-container);  color:var(--on-tertiary-container); }
-  .name{
-    grid-area:title;
-    font-size:17px; font-weight:700; letter-spacing:-.01em;
-    white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
-  }
-  .desc{
-    grid-area:desc;
-    font-size:13px; line-height:1.45; color:var(--on-surface-variant);
-    display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
-    min-height:2.9em;   /* reserves two lines so cards in a row stay aligned even without a description */
-  }
-  .open{
-    grid-area:open;
-    width:44px; height:44px;
-    display:grid; place-items:center;
-    border-radius:999px;
-    color:var(--on-surface-variant);
-    transition:background var(--dur) var(--emph), color var(--dur) var(--emph), transform var(--dur) var(--spring);
-  }
-  .app-card:hover .open{ background:var(--secondary-container); color:var(--on-secondary-container); }
-  .app-card:hover .open .ms{ transform:translate(2px,-2px); }
-  .open .ms{ font-size:20px; transition:transform var(--dur) var(--spring); }
-
-  /* ---------- Skeleton loading cards (shimmer) ---------- */
-  .skel{
-    display:grid; grid-template-columns:auto 1fr; align-items:center; column-gap:14px;
-    padding:16px;
-    background:var(--surface-container-low);
-    border:1px solid var(--outline-variant);
-    border-radius:var(--shape-l);
+    padding:20px; display:grid; gap:14px;
     animation:enter var(--dur-l) var(--decel) both;
   }
-  .skel .s-tile{ width:52px; height:52px; border-radius:16px; }
-  .skel .s-lines{ display:grid; gap:8px; }
-  .skel .s-line{ height:12px; border-radius:999px; }
-  .skel .w60{ width:60%; }
-  .skel .w90{ width:90%; }
-  .shimmer{
-    background:linear-gradient(90deg,
-      var(--surface-container-high) 25%,
-      var(--surface-container-highest) 37%,
-      var(--surface-container-high) 63%);
-    background-size:400% 100%;
-    animation:shimmer 1.4s ease infinite;
+  .setup[hidden]{ display:none; }
+  .setup-head{ display:flex; align-items:center; flex-wrap:wrap; gap:10px; }
+  .setup-head strong{ font-size:17px; font-weight:700; }
+  .setup-head .hint{ font-size:13.5px; color:var(--on-surface-variant); flex-basis:100%; }
+  .setup form{ display:grid; gap:12px; grid-template-columns:1fr 1fr; }
+  .setup label{ display:grid; gap:6px; font-size:12.5px; font-weight:650; color:var(--on-surface-variant); }
+  .setup label.wide{ grid-column:1 / -1; }
+  .setup input{
+    font:inherit; font-size:15px; color:var(--on-surface);
+    background:var(--surface-container); border:1px solid var(--outline-variant);
+    border-radius:14px; min-height:48px; padding:0 14px; width:100%;
+    transition:border-color var(--dur) var(--emph), background var(--dur) var(--emph);
   }
-  @keyframes shimmer{
-    from{ background-position:100% 0; }
-    to  { background-position:0 0; }
-  }
+  .setup input:focus{ outline:2px solid var(--primary); outline-offset:2px; border-color:var(--primary); }
+  .setup .row-actions{ grid-column:1 / -1; display:flex; flex-wrap:wrap; gap:8px; justify-content:flex-end; }
+  @media (max-width:560px){ .setup form{ grid-template-columns:1fr; } }
+
+  /* ---------- Grid ---------- */
+  .grid{ display:grid; gap:14px; grid-template-columns:repeat(auto-fill, minmax(240px, 1fr)); }
   .grid[hidden]{ display:none; }
 
-  /* ---------- Empty / error ---------- */
-  .empty{ display:grid; justify-items:center; gap:6px; padding:40px 16px; text-align:center; animation:enter var(--dur-l) var(--decel) both; }
-  .empty[hidden]{ display:none; }
-  .empty .ms{ font-size:34px; color:var(--on-surface-variant); font-variation-settings:'FILL' 1,'wght' 400,'GRAD' 0,'opsz' 40; }
-  .empty strong{ font-size:17px; font-weight:700; }
-  .empty span{ max-width:48ch; font-size:14px; color:var(--on-surface-variant); }
+  a.card{
+    position:relative; display:grid; gap:6px;
+    padding:18px 18px 20px;
+    border-radius:var(--shape-l);
+    background:var(--surface-container-low);
+    color:var(--on-surface); text-decoration:none;
+    transition:background var(--dur) var(--emph), border-radius var(--dur-l) var(--spring), transform var(--dur-l) var(--spring);
+    animation:rise var(--dur-l) var(--spring) both;
+  }
+  a.card:hover{
+    background:var(--surface-container-high);
+    border-radius:var(--shape-m) var(--shape-l) var(--shape-m) var(--shape-l);
+    transform:translateY(-2px);
+  }
+  a.card:focus-visible{ outline:3px solid var(--primary); outline-offset:2px; }
+  .c-ic{
+    width:44px; height:44px; display:grid; place-items:center;
+    border-radius:14px; background:var(--primary-container); color:var(--on-primary-container);
+  }
+  .c-ic .ms{ font-size:24px; font-variation-settings:'FILL' 1,'wght' 500,'GRAD' 0,'opsz' 24; }
+  .c-name{ margin-top:6px; font-size:16.5px; font-weight:700; letter-spacing:-.01em; overflow-wrap:anywhere; }
+  .c-desc{
+    margin:0; font-size:13.5px; color:var(--on-surface-variant);
+    min-height:2.9em; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
+  }
+  .c-desc:empty::before{ content:"\00a0"; }
+  .c-file{ font-size:11.5px; color:var(--on-surface-variant); opacity:.7; overflow-wrap:anywhere; }
 
-  @keyframes rise{ from{ opacity:0; transform:translateY(12px); } to{ opacity:1; transform:none; } }
+  /* Skeleton shimmer while the listing loads */
+  .skel{
+    border-radius:var(--shape-l); background:var(--surface-container-low);
+    padding:18px; display:grid; gap:10px; min-height:158px;
+  }
+  .skel i{ display:block; border-radius:8px; background:linear-gradient(90deg, var(--surface-container) 25%, var(--surface-container-high) 50%, var(--surface-container) 75%); background-size:200% 100%; animation:shimmer 1.4s linear infinite; }
+  .skel i:nth-child(1){ width:44px; height:44px; border-radius:14px; }
+  .skel i:nth-child(2){ width:70%; height:18px; }
+  .skel i:nth-child(3){ width:100%; height:12px; }
+  .skel i:nth-child(4){ width:80%; height:12px; }
+  @keyframes shimmer{ from{ background-position:200% 0; } to{ background-position:-200% 0; } }
+
+  /* ---------- Empty / error state ---------- */
+  .state{ display:grid; justify-items:center; gap:8px; padding:40px 16px; text-align:center; animation:enter var(--dur-l) var(--decel) both; }
+  .state[hidden]{ display:none; }
+  .state .ms{ font-size:36px; color:var(--on-surface-variant); font-variation-settings:'FILL' 1,'wght' 400,'GRAD' 0,'opsz' 40; }
+  .state.error .ms{ color:var(--error); }
+  .state strong{ font-size:17px; font-weight:700; }
+  .state span.detail{ max-width:52ch; font-size:14px; color:var(--on-surface-variant); }
+
+  /* ---------- Search ---------- */
+  .searchrow{ position:relative; }
+  .searchrow .ms{ position:absolute; left:14px; top:50%; transform:translateY(-50%); font-size:20px; color:var(--on-surface-variant); pointer-events:none; }
+  .searchrow input{
+    width:100%; min-height:52px; padding:0 16px 0 44px;
+    font:inherit; font-size:15px; color:var(--on-surface);
+    background:var(--surface-container); border:1px solid var(--outline-variant);
+    border-radius:var(--shape-m);
+    transition:border-color var(--dur) var(--emph), background var(--dur) var(--emph), border-radius var(--dur-l) var(--spring);
+  }
+  .searchrow input:focus{ outline:2px solid var(--primary); outline-offset:2px; border-color:var(--primary); background:var(--surface-container-lowest); border-radius:10px var(--shape-m) 10px var(--shape-m); }
+
+  @keyframes rise{ from{ opacity:0; transform:translateY(10px); } to{ opacity:1; transform:none; } }
   @keyframes enter{ from{ opacity:0; transform:translateY(6px); } to{ opacity:1; transform:none; } }
 
   @media (prefers-reduced-motion: reduce){
-    *,*::before,*::after{
-      animation-duration:.01ms !important;
-      animation-delay:0ms !important;
-      transition-duration:.01ms !important;
-      transition-delay:0ms !important;
-    }
-    .shimmer{ animation:none; background:var(--surface-container-high); }
-    .ms.spin{ animation:none; }
+    *,*::before,*::after{ animation-duration:.01ms !important; animation-delay:0ms !important; transition-duration:.01ms !important; transition-delay:0ms !important; }
   }
 </style>
 </head>
@@ -346,123 +237,109 @@
 
   <header>
     <h1>OpenApps</h1>
-    <p class="sub">Every app in this repository, on one page. Add an .html file to the HTMLs/ folder and it appears here on its own.</p>
+    <p class="sub">Pick an app from the repo's <code>HTMLs/</code> folder. New <code>.html</code> files appear here automatically — no rebuild needed.</p>
   </header>
 
-  <div class="searchrow">
-    <div class="wrap">
-      <span class="ms lead" aria-hidden="true">search</span>
-      <input id="search" type="search" autocomplete="off" spellcheck="false"
-             aria-label="Search apps" placeholder="Search apps…">
-    </div>
-  </div>
-
   <div class="statusrow">
-    <div class="status" id="status" role="status" aria-live="polite">
-      <span class="ms" id="statusIcon" aria-hidden="true">progress_activity</span>
-      <span id="statusText">Looking for apps…</span>
-    </div>
-    <button class="btn" id="retryBtn" type="button" hidden>
-      <span class="ms" aria-hidden="true">refresh</span>
-      Retry
-    </button>
-    <button class="btn" id="settingsBtn" type="button" hidden>
+    <span class="chip" id="chip" role="status" aria-live="polite">
+      <span class="ms spinner" aria-hidden="true">progress_activity</span>
+      <span class="ms okicon" aria-hidden="true">apps</span>
+      <span class="chip-text" id="chipText">Loading apps…</span>
+    </span>
+    <button class="btn small" id="changeRepo" type="button">
       <span class="ms" aria-hidden="true">tune</span>
       Change repo
     </button>
   </div>
 
-  <!-- Setup: only shown when the repository can't be detected (e.g. on Cloudflare) -->
+  <!-- Setup card: shown when the repo isn't known, or when "Change repo" is pressed -->
   <section class="setup" id="setup" hidden aria-labelledby="setupTitle">
-    <h2 id="setupTitle">Which GitHub repository holds the apps?</h2>
-    <p>The launcher lists <strong>HTMLs/</strong> through GitHub's public API. On a custom host
-       (Cloudflare Workers, a custom domain…) fill in the owner and repo here once — the answer
-       is written into the page URL, nothing is stored. An optional token (kept in this browser
-       only) raises GitHub's 60/hour limit to 5,000/hour and also works for private repos.</p>
-    <form class="fields" id="setupForm">
-      <input id="setupOwner" type="text" spellcheck="false" autocomplete="off"
-             placeholder="GitHub username" aria-label="GitHub owner">
-      <input id="setupRepo" type="text" spellcheck="false" autocomplete="off"
-             placeholder="repository name" aria-label="Repository name">
-      <input id="setupToken" type="password" spellcheck="false" autocomplete="off"
-             placeholder="Access token (optional)" aria-label="GitHub access token (optional)">
-      <button class="btn" type="submit">
-        <span class="ms" aria-hidden="true">arrow_forward</span>
-        Load apps
+    <div class="setup-head">
+      <strong id="setupTitle">Repository not detected — enter it below</strong>
+      <button class="btn small tonal" id="useDefault" type="button">
+        <span class="ms" aria-hidden="true">bolt</span>
+        Use default (nyachisylvee / OpenApps)
       </button>
+      <span class="hint">Anyone can point this launcher at their own repo to test it — it's saved to the URL as <code>?repo=owner/repo</code>, nothing else is stored except an optional token in this browser only.</span>
+    </div>
+    <form id="setupForm" autocomplete="off">
+      <label>User (owner)
+        <input id="fOwner" name="owner" placeholder="nyachisylvee" spellcheck="false" autocapitalize="off">
+      </label>
+      <label>Repo
+        <input id="fRepo" name="repo" placeholder="OpenApps" spellcheck="false" autocapitalize="off">
+      </label>
+      <label>Folder
+        <input id="fDir" name="dir" placeholder="HTMLs" spellcheck="false" autocapitalize="off" value="HTMLs">
+      </label>
+      <label>Access token <span style="font-weight:450">(optional — raises GitHub's limit, unlocks private repos)</span>
+        <input id="fToken" name="token" type="password" placeholder="ghp_… or github_pat_…" spellcheck="false" autocomplete="off">
+      </label>
+      <div class="row-actions">
+        <button class="btn small" id="cancelSetup" type="button">Cancel</button>
+        <button class="btn small filled" type="submit">
+          <span class="ms" aria-hidden="true">check</span>
+          Load apps
+        </button>
+      </div>
     </form>
   </section>
 
-  <!-- Loading placeholders -->
-  <section class="grid" id="skeletons" aria-hidden="true" hidden></section>
+  <div class="searchrow" id="searchRow" hidden>
+    <span class="ms" aria-hidden="true">search</span>
+    <input id="search" type="search" placeholder="Filter apps…" aria-label="Filter apps">
+  </div>
 
-  <section class="grid" id="grid" aria-label="Apps"></section>
+  <section class="grid" id="grid" hidden aria-label="Apps"></section>
 
-  <section class="empty" id="empty" hidden>
-    <span class="ms" aria-hidden="true">apps</span>
-    <strong id="emptyTitle">No apps found</strong>
-    <span id="emptyNote">No .html files were found in the HTMLs/ folder. Drop some in and refresh — they will appear here by themselves.</span>
+  <section class="state" id="state" hidden>
+    <span class="ms" id="stateIcon" aria-hidden="true">apps</span>
+    <strong id="stateTitle">No apps found</strong>
+    <span class="detail" id="stateDetail"></span>
+    <button class="btn small tonal" id="retry" type="button" hidden>
+      <span class="ms" aria-hidden="true">refresh</span>
+      Retry
+    </button>
   </section>
 
 </main>
 
 <script>
 (() => {
-  /* ===================== EDIT ME (optional) ===================== */
-  const CONFIG = {
-    owner: '',           // e.g. 'sylvee'      — fill in on Cloudflare Workers / custom domains
-    repo:  '',           // e.g. 'open-suite'
-    dir:   'HTMLs',      // folder the apps live in
-    token: '',           // optional GitHub token; leave '' and enter it in the setup card instead
-    manifest: [          // fallback list when the GitHub API is unavailable
-      // { file: 'OpenMediaIndexer.html', name: 'OpenMediaIndexer', desc: 'Index & bundle media from code, PDFs and pages.' },
-      // { file: 'OpenMaps.html' },
-    ]
-  };
-  /* ============================================================== */
-
   const $ = (sel) => document.querySelector(sel);
-  const grid      = $('#grid');
-  const skeletons = $('#skeletons');
-  const search    = $('#search');
-  const statusEl  = $('#status');
-  const statusTx  = $('#statusText');
-  const statusIc  = $('#statusIcon');
-  const retryBtn  = $('#retryBtn');
-  const settingsBtn = $('#settingsBtn');
-  const setupEl   = $('#setup');
-  const setupForm = $('#setupForm');
-  const setupOwner = $('#setupOwner');
-  const setupRepo  = $('#setupRepo');
-  const setupToken = $('#setupToken');
-  const emptyEl   = $('#empty');
-  const emptyT    = $('#emptyTitle');
-  const emptyN    = $('#emptyNote');
 
-  let apps = [];           // { file, url, raw, sha, name, desc, icon }
-  let currentRepo = null;  // { owner, repo }
+  /* ============================================================
+     CONFIG — the site's own defaults.
+     User: nyachisylvee / Repo: OpenApps. Works out of the box.
+     Override order: ?repo=owner/repo in the URL  →  *.github.io host detection  →  these defaults.
+     ============================================================ */
+  const CONFIG = {
+    owner: 'nyachisylvee',
+    repo:  'OpenApps',
+    dir:   'HTMLs',
+    token: '',          // leave empty; visitors can enter their own in the setup card (stored locally only)
+    manifest: []        // optional fallback list of filenames, e.g. ['OpenMediaIndexer.html']
+  };
 
-  /* ---------- Optional token (localStorage only if the user enters one) ---------- */
-  const TOKEN_KEY = 'openapps.token';
-  function readStoredToken(){ try { return localStorage.getItem(TOKEN_KEY) || ''; } catch { return ''; } }
-  function storeToken(v){ try { v ? localStorage.setItem(TOKEN_KEY, v) : localStorage.removeItem(TOKEN_KEY); } catch {} }
-  let token = CONFIG.token || readStoredToken();
+  const TOKEN_KEY = 'openapps:token';
+  const CACHE_PREFIX = 'openapps:list:';
 
-  /* ---------- Listing cache (sessionStorage, ETag -> 304 is free on GitHub) ---------- */
-  const CACHE_PREFIX = 'openapps.listing.';
-  const cacheKey = (owner, repo) => `${CACHE_PREFIX}${owner}/${repo}/${CONFIG.dir}`.toLowerCase();
-  function readCache(key){ try { const raw = sessionStorage.getItem(key); return raw ? JSON.parse(raw) : null; } catch { return null; } }
-  function writeCache(key, val){ try { sessionStorage.setItem(key, JSON.stringify(val)); } catch {} }
-  function dropCache(key){ try { sessionStorage.removeItem(key); } catch {} }
+  const chip = $('#chip'), chipText = $('#chipText');
+  const changeRepo = $('#changeRepo');
+  const setupEl = $('#setup'), setupForm = $('#setupForm');
+  const fOwner = $('#fOwner'), fRepo = $('#fRepo'), fDir = $('#fDir'), fToken = $('#fToken');
+  const useDefault = $('#useDefault'), cancelSetup = $('#cancelSetup');
+  const searchRow = $('#searchRow'), searchEl = $('#search');
+  const gridEl = $('#grid');
+  const stateEl = $('#state'), stateIcon = $('#stateIcon'), stateTitle = $('#stateTitle'), stateDetail = $('#stateDetail'), retryBtn = $('#retry');
 
-  const fmtClock = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  function rateFrom(res) {
-    const rem = res.headers.get('x-ratelimit-remaining');
-    const reset = res.headers.get('x-ratelimit-reset');
-    return { remaining: rem == null ? null : Number(rem), resetAt: reset ? Number(reset) * 1000 : null };
-  }
+  let repo = null;          // { owner, repo, dir }
+  let token = '';
+  let apps = [];            // [{ name, title, desc, icon }]
+  let loadToken = 0;        // race safety: stale responses are ignored
+  let loading = false;
 
-  /* ---------- Icon font check (hides ligature text if unavailable) ---------- */
+  /* ---------- Icons ---------- */
   const ICON_FONT = '24px "Material Symbols Rounded"';
   function settleIcons() {
     const root = document.documentElement;
@@ -475,389 +352,430 @@
     if (!document.fonts || !document.fonts.load) { settleIcons(); return; }
     let done = false;
     const finish = () => { if (!done) { done = true; settleIcons(); } };
-    document.fonts.load(ICON_FONT, 'download').then(finish).catch(finish);
+    document.fonts.load(ICON_FONT, 'apps').then(finish).catch(finish);
     document.fonts.ready.then(finish).catch(finish);
     setTimeout(finish, 2500);
   })();
 
-  /* ---------- Icon guessing (by filename keywords) ---------- */
-  const ICON_HINTS = [
-    [/(map|geo)/i,                    'map'],
-    [/(media|indexer|gallery|photo)/i,'movie'],
-    [/(music|audio|song)/i,           'music_note'],
-    [/(calc|math|convert)/i,          'calculate'],
-    [/(chat|mail|message)/i,          'chat'],
-    [/(game|play|arcade)/i,           'sports_esports'],
-    [/(tool|util|kit)/i,              'handyman'],
-    [/(doc|write|note|text)/i,        'description'],
-    [/(code|dev|debug)/i,             'code_blocks'],
-    [/(clock|timer|todo|task)/i,      'schedule'],
-    [/(weather|sky)/i,                'partly_cloudy_day'],
-    [/(search|find)/i,                'travel_explore']
-  ];
-  function iconFor(filename) {
-    for (const [re, icon] of ICON_HINTS) if (re.test(filename)) return icon;
-    return 'web_app';
-  }
-
-  /* ---------- Where is the repo? (CONFIG > ?repo= > *.github.io) ---------- */
-  function detectOwnerRepo() {
-    if (CONFIG.owner && CONFIG.repo) return { owner: CONFIG.owner, repo: CONFIG.repo };
-    const q = new URLSearchParams(location.search).get('repo');
-    if (q && /^[^\/]+\/[^\/]+$/.test(q)) {
-      const [o, r] = q.split('/');
-      return { owner: o, repo: r };
+  /* ---------- Toast ---------- */
+  let toastEl = null, toastTimer = null;
+  function toast(msg) {
+    if (!toastEl) {
+      toastEl = document.createElement('div');
+      toastEl.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);padding:12px 18px;border-radius:16px;background:var(--surface-container-highest);color:var(--on-surface);font:600 13.5px var(--font);box-shadow:0 6px 20px rgb(0 0 0/.25);z-index:99;max-width:calc(100% - 32px);text-align:center';
+      document.body.appendChild(toastEl);
     }
-    const host = location.hostname.toLowerCase();
-    if (!host.endsWith('.github.io')) return null;   // Cloudflare / custom domain: nothing to parse
-    const segs = location.pathname.split('/').filter(Boolean);
-    const owner = host.split('.')[0];
-    const repo = segs.length && segs[0].toLowerCase() !== CONFIG.dir.toLowerCase()
-      ? segs[0]                       // project page: /REPO/...
-      : host;                         // user page: repo is owner.github.io
-    return { owner, repo };
+    toastEl.textContent = msg;
+    toastEl.style.opacity = '1';
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { toastEl.style.opacity = '0'; }, 2400);
   }
 
-  /* Base URL of this site = current path with the launcher's own .html removed */
-  function siteBase() {
-    let p = location.pathname.replace(/[^\/]*\.html?$/i, '');
-    if (!p.endsWith('/')) p += '/';
-    return location.origin + p;
+  /* ---------- Repo resolution ---------- */
+  function readUrlRepo() {
+    const p = new URLSearchParams(location.search);
+    const r = (p.get('repo') || '').trim();
+    if (!r) return null;
+    const [owner, name] = r.split('/');
+    if (!owner || !name) return null;
+    return { owner, repo: name, dir: (p.get('dir') || CONFIG.dir || 'HTMLs').replace(/^\/+|\/+$/g, '') };
+  }
+  function detectFromHost() {
+    const h = location.hostname.toLowerCase();
+    if (!h.endsWith('.github.io')) return null;
+    const owner = h.slice(0, -'.github.io'.length);
+    const seg = location.pathname.split('/').filter(Boolean)[0] || '';
+    const repoName = seg || owner;   // user site repo: <owner>.github.io
+    return { owner, repo: repoName, dir: CONFIG.dir };
+  }
+  function configRepo() {
+    if (!CONFIG.owner || !CONFIG.repo) return null;
+    return { owner: CONFIG.owner, repo: CONFIG.repo, dir: CONFIG.dir || 'HTMLs' };
+  }
+  function resolveRepo() {
+    return readUrlRepo() || detectFromHost() || configRepo();
+  }
+  function repoLabel(r) { return r ? `${r.owner}/${r.repo}` : 'unknown'; }
+
+  /* ---------- UI states ---------- */
+  function setChip(text, mode) {
+    chipText.textContent = text;
+    chip.classList.toggle('loading', mode === 'loading');
+    chip.classList.toggle('warn', mode === 'warn');
+    chip.classList.toggle('err', mode === 'error');
+  }
+  function renderSkeletons() {
+    stateEl.hidden = true;
+    gridEl.hidden = false;
+    gridEl.innerHTML = '';
+    const n = window.innerWidth < 600 ? 4 : 6;
+    for (let i = 0; i < n; i++) {
+      const sk = document.createElement('div');
+      sk.className = 'skel';
+      sk.style.animationDelay = (i * 40) + 'ms';
+      sk.innerHTML = '<i></i><i></i><i></i><i></i>';
+      gridEl.appendChild(sk);
+    }
+  }
+  function showState(icon, title, detail, isError, showRetry) {
+    gridEl.hidden = true;
+    stateEl.hidden = false;
+    stateEl.classList.toggle('error', !!isError);
+    stateIcon.textContent = icon;
+    stateTitle.textContent = title;
+    stateDetail.textContent = detail || '';
+    retryBtn.hidden = !showRetry;
+    searchRow.hidden = true;
+  }
+  function showSetup(show) {
+    setupEl.hidden = !show;
+    if (show) fOwner.focus({ preventScroll: true });
+  }
+
+  /* ---------- Icon picker ---------- */
+  function pickIcon(name, desc) {
+    const s = (name + ' ' + (desc || '')).toLowerCase();
+    if (/map|geo|nav/.test(s)) return 'map';
+    if (/index|media|video|movie|film/.test(s)) return 'perm_media';
+    if (/music|audio|sound|player|radio/.test(s)) return 'music_note';
+    if (/chat|message|talk|social/.test(s)) return 'chat_bubble';
+    if (/game|play|arcade/.test(s)) return 'sports_esports';
+    if (/code|dev|git|shell|term/.test(s)) return 'code';
+    if (/photo|image|pic|gallery/.test(s)) return 'photo_library';
+    if (/note|doc|text|write/.test(s)) return 'description';
+    if (/calc|math|number/.test(s)) return 'calculate';
+    if (/clock|time|timer|alarm/.test(s)) return 'schedule';
+    if (/weather/.test(s)) return 'partly_cloudy_day';
+    return 'apps';
   }
 
   function prettyName(file) {
     return file.replace(/\.html?$/i, '')
-               .replace(/[-_]+/g, ' ')
-               .trim()
-               .replace(/\b\w/g, c => c.toUpperCase());
+      .replace(/[-_]+/g, ' ')
+      .replace(/([a-z])([A-Z])/g, '$1 $2')
+      .replace(/\b\w/g, (c) => c.toUpperCase())
+      .trim();
   }
 
-  /* ---------- Status helper ---------- */
-  function setStatus(text, kind, iconName) {
-    statusTx.textContent = text;
-    statusIc.textContent = iconName || (kind ? 'info' : 'check_circle');
-    statusIc.classList.toggle('spin', iconName === 'progress_activity');
-    statusEl.classList.toggle('warn', kind === 'warn');
-    statusEl.classList.toggle('err', kind === 'err');
+  /* ---------- GitHub contents API with ETag cache ---------- */
+  function cacheKey(r, d) { return CACHE_PREFIX + `${r.owner}/${r.repo}/${d}`; }
+
+  function headersFor(r, etag) {
+    const h = { Accept: 'application/vnd.github+json' };
+    if (etag) h['If-None-Match'] = etag;
+    if (token) h['Authorization'] = 'Bearer ' + token;
+    return h;
   }
 
-  /* ---------- Loading skeletons ---------- */
-  const SKEL_COUNT = 6;
-  function showSkeletons() {
-    const counts = window.innerWidth >= 700 ? SKEL_COUNT : 4;
-    const frag = document.createDocumentFragment();
-    for (let i = 0; i < counts; i++) {
-      const card = document.createElement('div');
-      card.className = 'skel';
-      card.style.animationDelay = i * 40 + 'ms';
-      card.innerHTML =
-        `<div class="s-tile shimmer"></div>` +
-        `<div class="s-lines">` +
-          `<div class="s-line shimmer w60"></div>` +
-          `<div class="s-line shimmer w90"></div>` +
-        `</div>`;
-      frag.appendChild(card);
+  async function listFiles(r, dir, sig) {
+    const key = cacheKey(r, dir);
+    let cached = null;
+    try { cached = JSON.parse(sessionStorage.getItem(key) || 'null'); } catch {}
+    const url = `https://api.github.com/repos/${encodeURIComponent(r.owner)}/${encodeURIComponent(r.repo)}/contents/${encodeURIComponent(dir)}`;
+    const tryFetch = (etag) => fetch(url, {
+      headers: headersFor(r, etag),
+      cache: 'no-store'
+    });
+
+    let res = await tryFetch(cached && cached.etag);
+    if (sig !== loadToken) return null;
+
+    // 304 (or a proxy mangling the conditional header) → retry once with a plain request
+    if (res.status === 304) {
+      if (cached && cached.files) return { files: cached.files, cached: true, remaining: res.headers.get('x-ratelimit-remaining') };
+      res = await tryFetch(null);
+      if (sig !== loadToken) return null;
+    } else if (!res.ok && cached && cached.etag) {
+      res = await tryFetch(null);
+      if (sig !== loadToken) return null;
     }
-    skeletons.replaceChildren(frag);
-    skeletons.hidden = false;
-    grid.hidden = true;
-    emptyEl.hidden = true;
+
+    if (res.status === 403 || res.status === 429) {
+      const remaining = res.headers.get('x-ratelimit-remaining');
+      if (remaining === '0' || res.status === 429) {
+        const reset = parseInt(res.headers.get('x-ratelimit-reset') || '0', 10) * 1000;
+        const when = reset ? new Date(reset).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'soon';
+        return {
+          rateLimited: true,
+          resetAt: when,
+          remaining,
+          message: `rate-limited by GitHub — resets at ${when} (add a token, or wait for the reset)`
+        };
+      }
+      return { error: `GitHub said ${res.status}: ${res.statusText || 'forbidden'} — is the repo public, or does the token have read access?` };
+    }
+    if (res.status === 404) {
+      return { error: `Folder "${dir}" not found in ${repoLabel(r)} — check the owner, repo and folder name (or make the repo public).` };
+    }
+    if (!res.ok) return { error: `GitHub said ${res.status} ${res.statusText || ''}` };
+
+    let data;
+    try { data = await res.json(); } catch { return { error: 'GitHub returned something unreadable — try again.' }; }
+    if (!Array.isArray(data)) return { error: 'GitHub returned an unexpected payload.' };
+
+    const files = data
+      .filter(f => f && f.type === 'file' && /\.html?$/i.test(f.name || ''))
+      .filter(f => !/^_/.test(f.name) && f.name.toLowerCase() !== 'index.html')
+      .map(f => ({ name: f.name }));
+    const etag = res.headers.get('etag');
+    try { if (etag) sessionStorage.setItem(key, JSON.stringify({ etag, files })); } catch {}
+    return { files, cached: false, remaining: res.headers.get('x-ratelimit-remaining') };
   }
-  function hideSkeletons() {
-    skeletons.hidden = true;
-    grid.hidden = false;
-  }
 
-  /* ---------- GitHub contents API (one call per load, ETag-cached) ---------- */
-  async function loadFromGitHub(owner, repo) {
-    const key = cacheKey(owner, repo);
-    const cached = readCache(key);
-    const api = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}` +
-                `/contents/${encodeURIComponent(CONFIG.dir)}?ref=HEAD`;
+  /* ---------- Enrichment (title/description from the file's own <head>) ---------- */
+  const enrichCache = new Map();   // name -> { title, desc }
 
-    const headers = { 'Accept': 'application/vnd.github+json' };
-    if (token) headers['Authorization'] = 'Bearer ' + token;
-    if (cached && cached.etag) headers['If-None-Match'] = cached.etag;
-
-    let res;
+  async function enrich(r, file) {
+    if (enrichCache.has(file.name)) return enrichCache.get(file.name);
+    const path = `${r.dir}/${encodeURIComponent(file.name)}`;
+    const out = { title: '', desc: '' };
     try {
-      res = await fetch(api, { headers, cache: 'no-store' });
-    } catch {
-      // Some proxies reject the conditional header — retry the plain request once
-      if (cached && cached.etag) {
-        const plain = { 'Accept': 'application/vnd.github+json' };
-        if (token) plain['Authorization'] = 'Bearer ' + token;
-        try { res = await fetch(api, { headers: plain, cache: 'no-store' }); }
-        catch { throw new Error('network unreachable'); }
-      } else {
-        throw new Error('network unreachable');
+      let res = await fetch(`https://raw.githubusercontent.com/${r.owner}/${r.repo}/HEAD/${path}`, { cache: 'force-cache' });
+      if (!res.ok && token) {
+        res = await fetch(`https://api.github.com/repos/${r.owner}/${r.repo}/contents/${path}`, {
+          headers: { Accept: 'application/vnd.github.raw', Authorization: 'Bearer ' + token }
+        });
       }
-    }
-    const rate = rateFrom(res);
-
-    // 304: unchanged since last check — GitHub does not count 304s against the rate limit
-    if (res.status === 304 && cached) {
-      return { apps: cached.apps, etag: cached.etag, notModified: true, rate };
-    }
-    if (!res.ok) {
-      if (res.status === 403 || res.status === 429) {
-        let why = 'rate-limited by GitHub';
-        if (rate.resetAt) why += ` — resets at ${fmtClock(rate.resetAt)}`;
-        if (!token) why += ' (add a token, or wait for the reset)';
-        throw new Error(why);
+      if (res.ok) {
+        const text = await res.text();
+        const head = text.slice(0, 8192);
+        const t = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(head);
+        const d = /<meta[^>]+name=["']description["'][^>]+content=["']([^"']+)["']/i.exec(head)
+               || /<meta[^>]+content=["']([^"']+)["'][^>]+name=["']description["']/i.exec(head);
+        const unesc = (s) => s.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'");
+        if (t) out.title = unesc(t[1]).trim();
+        if (d) out.desc = unesc(d[1]).trim();
       }
-      const why = res.status === 404
-        ? `repo not found, or ${CONFIG.dir}/ is not visible (is the repo public?)`
-        : `HTTP ${res.status}`;
-      throw new Error(why);
-    }
-
-    const entries = await res.json();
-    if (!Array.isArray(entries)) throw new Error('unexpected API response');
-
-    const list = entries
-      .filter(e => e.type === 'file' && /\.html?$/i.test(e.name))
-      .filter(e => !/^index\.html?$/i.test(e.name) && !e.name.startsWith('_'))
-      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
-      .map(e => ({
-        file: e.name,
-        url: e.path,                 // repo-relative, e.g. HTMLs/OpenMaps.html
-        raw: e.download_url || null, // raw.githubusercontent.com (CDN, not API-limited)
-        sha: e.sha || null,          // used with a token to read blobs via the API
-        name: prettyName(e.name),
-        desc: '',
-        icon: iconFor(e.name)
-      }));
-
-    return { apps: list, etag: res.headers.get('ETag'), notModified: false, rate };
+    } catch { /* enrichment is best-effort */ }
+    enrichCache.set(file.name, out);
+    return out;
   }
 
-  function loadFromManifest() {
-    return CONFIG.manifest
-      .filter(m => m.file && /\.html?$/i.test(m.file))
-      .map(m => ({
-        file: m.file,
-        url: CONFIG.dir + '/' + m.file,
-        raw: null,
-        sha: null,
-        name: m.name || prettyName(m.file),
-        desc: m.desc || '',
-        icon: m.icon || iconFor(m.file)
-      }));
+  const baseHref = (() => {
+    const parts = location.pathname.split('/');
+    parts.pop();
+    return parts.join('/') + '/';
+  })();
+
+  function appHref(name) {
+    return baseHref + encodeURIComponent(repo.dir) + '/' + encodeURIComponent(name);
   }
 
-  /* ---------- Title/description enrichment (CDN first; blob API with token) ---------- */
-  async function enrich(list, ownerRepo) {
-    const base = siteBase();
-    await Promise.allSettled(list.map(async (app) => {
-      if (app.desc) return;
-      try {
-        let res = null;
-        if (app.raw) {
-          try { res = await fetch(app.raw, { cache: 'no-cache' }); } catch { res = null; }
-        }
-        if ((!res || !res.ok) && token && app.sha) {
-          res = await fetch(
-            `https://api.github.com/repos/${encodeURIComponent(ownerRepo.owner)}/${encodeURIComponent(ownerRepo.repo)}` +
-            `/git/blobs/${app.sha}`,
-            { headers: { 'Accept': 'application/vnd.github.raw+json', 'Authorization': 'Bearer ' + token }, cache: 'no-store' }
-          );
-        }
-        if ((!res || !res.ok) && !app.raw) {
-          try { res = await fetch(base + app.url, { cache: 'no-cache' }); } catch { res = null; }
-        }
-        if (!res || !res.ok) return;
-        const head = (await res.text()).slice(0, 4096);
-        const title = /<title[^>]*>([^<]*)<\/title>/i.exec(head);
-        const desc  = /<meta\s+name=["']description["']\s+content=["']([^"']+)["']/i.exec(head);
-        if (title && title[1].trim() && app.name === prettyName(app.file)) app.name = title[1].trim();
-        if (desc && desc[1].trim()) app.desc = desc[1].trim();
-      } catch { /* filename stays */ }
-    }));
-  }
-
-  /* ---------- Rendering ---------- */
-  function render() {
-    const q = search.value.trim().toLowerCase();
+  /* ---------- Render ---------- */
+  function renderGrid(list) {
+    const q = (searchEl.value || '').trim().toLowerCase();
     const shown = q
-      ? apps.filter(a => (a.name + ' ' + a.desc + ' ' + a.file).toLowerCase().includes(q))
-      : apps;
+      ? list.filter(a => (a.title + ' ' + a.desc + ' ' + a.name).toLowerCase().includes(q))
+      : list;
 
-    if (!shown.length) {
-      grid.textContent = '';
-      grid.hidden = true;
-      emptyT.textContent = q ? 'No matches' : 'No apps found';
-      emptyN.textContent = q
-        ? 'Nothing matches "' + search.value.trim() + '".'
-        : `No .html files were found in the ${CONFIG.dir}/ folder. Drop some in and refresh — they will appear here by themselves.`;
-      emptyEl.hidden = false;
+    if (!shown.length && list.length) {
+      stateEl.hidden = true;
+      gridEl.hidden = false;
+      gridEl.innerHTML = '';
+      const d = document.createElement('p');
+      d.className = 'sub';
+      d.style.gridColumn = '1 / -1';
+      d.textContent = `No apps match “${searchEl.value.trim()}”.`;
+      gridEl.appendChild(d);
       return;
     }
-    emptyEl.hidden = true;
-    grid.hidden = false;
 
+    gridEl.hidden = false;
+    stateEl.hidden = true;
+    gridEl.innerHTML = '';
     const frag = document.createDocumentFragment();
     shown.forEach((app, i) => {
       const a = document.createElement('a');
-      a.className = 'app-card';
-      a.href = siteBase() + app.url;
-      a.target = '_blank';
-      a.rel = 'noopener noreferrer';
-      a.style.animationDelay = Math.min(i, 10) * 30 + 'ms';
-      a.setAttribute('aria-label', `${app.name}${app.desc ? ' — ' + app.desc : ''}`);
+      a.className = 'card';
+      a.href = appHref(app.name);
+      a.style.animationDelay = Math.min(i, 16) * 24 + 'ms';
 
-      const tile = document.createElement('span');
-      tile.className = 'tile';
-      tile.innerHTML = `<span class="ms" aria-hidden="true">${app.icon}</span>`;
+      const ic = document.createElement('span');
+      ic.className = 'c-ic';
+      ic.innerHTML = `<span class="ms" aria-hidden="true">${app.icon}</span>`;
 
-      const name = document.createElement('span');
-      name.className = 'name';
-      name.textContent = app.name;
+      const nm = document.createElement('span');
+      nm.className = 'c-name';
+      nm.textContent = app.title || prettyName(app.name);
 
-      const desc = document.createElement('span');
-      desc.className = 'desc';
-      desc.textContent = app.desc || '';
+      const ds = document.createElement('p');
+      ds.className = 'c-desc';
+      ds.textContent = app.desc || '';
 
-      const open = document.createElement('span');
-      open.className = 'open';
-      open.innerHTML = `<span class="ms" aria-hidden="true">arrow_outward</span>`;
+      const fl = document.createElement('span');
+      fl.className = 'c-file';
+      fl.textContent = app.name;
 
-      a.append(tile, name, desc, open);
+      a.append(ic, nm, ds, fl);
       frag.appendChild(a);
     });
-    grid.replaceChildren(frag);
+    gridEl.replaceChildren(frag);
   }
 
-  /* ---------- Setup card ---------- */
-  function showSetup() {
-    setupEl.hidden = false;
-    if (currentRepo) {
-      setupOwner.value = currentRepo.owner;
-      setupRepo.value = currentRepo.repo;
+  /* ---------- Load ---------- */
+  async function loadApps(r) {
+    if (!r) {
+      showSetup(true);
+      setChip('Repository not detected', 'error');
+      showState('search', 'Repository not detected', 'Enter the owner and repo above, or press “Use default” for nyachisylvee / OpenApps.', true, false);
+      return;
     }
-    setupToken.value = token;
-    setupOwner.focus();
+    repo = r;
+    token = token || (() => { try { return localStorage.getItem(TOKEN_KEY) || CONFIG.token || ''; } catch { return CONFIG.token || ''; } })();
+    const sig = ++loadToken;
+    loading = true;
+    showSetup(false);
+    setChip(`Repo: ${r.repo} · User: ${r.owner}`, 'loading');
+    renderSkeletons();
+    searchRow.hidden = true;
+
+    let result;
+    try {
+      result = await listFiles(r, r.dir, sig);
+    } catch (err) {
+      result = { error: 'Network error — ' + err.message };
+    }
+    if (sig !== loadToken || !result) return;
+
+    if (result.rateLimited) {
+      setChip(result.message, 'warn');
+      showState('hourglass_top', 'Rate-limited by GitHub', result.message + '. You can also add a token in “Change repo”.', true, true);
+      loading = false;
+      return;
+    }
+    if (result.error) {
+      setChip('Repository not detected — enter it below', 'error');
+      showState('error', 'Could not list apps', result.error, true, true);
+      setupEl.hidden = false;
+      loading = false;
+      return;
+    }
+
+    let files = result.files || [];
+    if (!files.length && CONFIG.manifest.length) files = CONFIG.manifest.map(n => ({ name: n }));
+
+    if (!files.length) {
+      setChip(`Repo: ${r.repo} · User: ${r.owner}`, 'warn');
+      showState('apps', 'No apps found', `No .html files inside ${repoLabel(r)}/${r.dir}. Drop one in and reload.`, false, true);
+      loading = false;
+      return;
+    }
+
+    // Facts into the chip (loaded count + quota warning)
+    updateLoadedChip(result, files.length, r);
+
+    apps = files.map(f => ({ name: f.name, title: '', desc: '', icon: pickIcon(f.name, '') }));
+    renderGrid(apps);
+    searchRow.hidden = false;
+
+    // Enrich in parallel (best-effort; updates cards as titles/descriptions arrive)
+    let done = 0;
+    const total = apps.length;
+    const enriched = await Promise.all(apps.map(async (app, idx) => {
+      const e = await enrich(r, { name: app.name });
+      if (sig !== loadToken) return null;
+      if (e.title || e.desc) {
+        app.title = e.title || prettyName(app.name);
+        app.desc = e.desc || '';
+        app.icon = pickIcon(app.name, app.desc);
+        renderGrid(apps);
+      }
+      done++;
+      return { ...app, _done: done, _total: total };
+    }));
+    if (sig !== loadToken || !enriched) return;
+
+    const withDesc = apps.filter(a => a.desc).length;
+    updateLoadedChip(result, apps.length, r, withDesc);
+    loading = false;
   }
-  function hideSetup() { setupEl.hidden = true; }
+
+  function updateLoadedChip(result, count, r, withDesc) {
+    const rem = parseInt(result.remaining ?? '', 10);
+    if (Number.isFinite(rem) && rem <= 5) {
+      setChip(`GitHub quota low (${rem} left — add a token)`, 'warn');
+    } else {
+      setChip(`Loaded ${count} app${count === 1 ? '' : 's'} from ${repoLabel(r)}` + (typeof withDesc === 'number' ? ` · ${withDesc} with a description` : '') + (result.cached ? ' (from cache)' : ''), 'ok');
+    }
+  }
+
+  /* ---------- Repo switching ---------- */
+  function applyRepo(r, { pushUrl = true } = {}) {
+    if (!r) return;
+    if (pushUrl) {
+      const url = new URL(location.href);
+      url.searchParams.set('repo', `${r.owner}/${r.repo}`);
+      if (r.dir && r.dir !== CONFIG.dir) url.searchParams.set('dir', r.dir);
+      else url.searchParams.delete('dir');
+      history.replaceState(null, '', url);
+    }
+    enrichCache.clear();
+    loadApps(r);
+  }
+
+  changeRepo.addEventListener('click', () => {
+    const cur = repo || configRepo();
+    fOwner.value = cur?.owner || '';
+    fRepo.value = cur?.repo || '';
+    fDir.value = cur?.dir || CONFIG.dir;
+    fToken.value = '';
+    fToken.placeholder = token ? 'Token saved — leave empty to keep it' : 'ghp_… or github_pat_…';
+    setupEl.hidden ? showSetup(true) : showSetup(false);
+    if (setupEl.hidden) fOwner.focus();
+  });
+
+  useDefault.addEventListener('click', () => {
+    applyRepo({ owner: CONFIG.owner, repo: CONFIG.repo, dir: CONFIG.dir });
+    toast('Using default repo nyachisylvee/OpenApps');
+  });
+
+  cancelSetup.addEventListener('click', () => {
+    showSetup(false);
+    if (!repo) applyRepo(configRepo());
+  });
 
   setupForm.addEventListener('submit', (e) => {
     e.preventDefault();
-    const owner = setupOwner.value.trim().replace(/^\/+|\/+$/g, '');
-    const repo  = setupRepo.value.trim().replace(/^\/+|\/+$/g, '');
-    if (!owner || !repo) {
-      setStatus('Fill in both the owner and the repository name', 'warn', 'info');
-      return;
+    const owner = fOwner.value.trim().replace(/^https?:\/\/(github\.com\/)?/i, '').replace(/\/+$/, '');
+    const name  = fRepo.value.trim().replace(/\/+$/, '');
+    const dir   = (fDir.value.trim() || CONFIG.dir).replace(/^\/+|\/+$/g, '');
+    if (!owner || !name) { toast('Enter both an owner and a repo name'); return; }
+
+    const newToken = fToken.value.trim();
+    if (newToken && newToken !== token) {
+      // A different account may see different apps — drop the cached listing.
+      try {
+        for (const k of Object.keys(sessionStorage)) {
+          if (k.startsWith(CACHE_PREFIX)) sessionStorage.removeItem(k);
+        }
+        localStorage.setItem(TOKEN_KEY, newToken);
+      } catch {}
+      token = newToken;
     }
-    const t = setupToken.value.trim();
-    if (t !== token) {
-      token = t;
-      storeToken(t);
-      // a token from a different account may see a different listing — drop the cached one
-      for (let i = sessionStorage.length - 1; i >= 0; i--) {
-        const k = sessionStorage.key(i);
-        if (k && k.startsWith(CACHE_PREFIX)) dropCache(k);
-      }
-    }
-    // Write the answer into the URL so a refresh keeps it (?repo=owner/repo)
-    const url = new URL(location.href);
-    url.searchParams.set('repo', `${owner}/${repo}`);
-    history.replaceState(null, '', url);
-    currentRepo = { owner, repo };
-    hideSetup();
-    loadRepo(currentRepo);
+    applyRepo({ owner, repo: name, dir });
+    toast(`Loading ${owner}/${name}`);
   });
 
-  /* ---------- Load pipeline ---------- */
-  let loadToken = 0;
-  async function loadRepo(ownerRepo) {
-    const runId = ++loadToken;
-    currentRepo = ownerRepo;
-    retryBtn.hidden = true;
-    settingsBtn.hidden = true;
-    showSkeletons();
-    setStatus('Looking for apps…', '', 'progress_activity');
+  searchEl.addEventListener('input', () => renderGrid(apps));
 
-    let loaded = false;
-    let fresh = null;
-    try {
-      fresh = await loadFromGitHub(ownerRepo.owner, ownerRepo.repo);
-      if (runId !== loadToken) return;              // a newer load started
-      apps = fresh.apps;
-      loaded = true;
-    } catch (err) {
-      if (runId !== loadToken) return;
-      apps = loadFromManifest();
-      if (apps.length) {
-        setStatus(`GitHub listing failed (${err.message}) — showing the built-in list`, 'warn', 'cloud_off');
-      } else {
-        setStatus(`GitHub listing failed — ${err.message}`, 'err', 'cloud_off');
-      }
-    }
-
-    if (runId !== loadToken) return;
-
-    // Enrich names/descriptions from each app's <head> (CDN fetches, not API-limited)
-    if (apps.some(a => !a.desc)) {
-      await enrich(apps, ownerRepo);
-      if (runId !== loadToken) return;
-    }
-
-    // Cache the enriched listing + ETag so the next visit is a free 304
-    if (loaded && fresh && fresh.etag) writeCache(cacheKey(ownerRepo.owner, ownerRepo.repo), { etag: fresh.etag, apps });
-
-    hideSkeletons();
-
-    if (loaded) {
-      const named = apps.filter(a => a.desc).length;
-      const low = fresh.rate && fresh.rate.remaining != null && fresh.rate.remaining <= 5;
-      setStatus(
-        (fresh.notModified
-          ? `Loaded ${apps.length} app${apps.length === 1 ? '' : 's'} from ${ownerRepo.owner}/${ownerRepo.repo} (uncached changes)`
-          : `Loaded ${apps.length} app${apps.length === 1 ? '' : 's'} from ${ownerRepo.owner}/${ownerRepo.repo}`)
-        + (named ? ` · ${named} with a description` : '')
-        + (low ? ` · GitHub quota low (${fresh.rate.remaining} left${token ? '' : ' — add a token'})` : ''),
-        low ? 'warn' : '', 'check_circle');
-      retryBtn.hidden = true;
-      settingsBtn.hidden = false;
-    } else {
-      if (apps.length) {
-        setStatus(`Showing ${apps.length} app${apps.length === 1 ? '' : 's'} from the built-in list`, 'warn', 'cloud_off');
-      }
-      retryBtn.hidden = false;
-      settingsBtn.hidden = false;
-    }
-    render();
-  }
-
-  /* ---------- Actions ---------- */
   retryBtn.addEventListener('click', () => {
-    if (currentRepo) loadRepo(currentRepo);
+    if (repo) loadApps(repo);
+    else loadApps(resolveRepo());
   });
-  settingsBtn.addEventListener('click', () => {
-    setupEl.hidden ? showSetup() : hideSetup();
-  });
-  search.addEventListener('input', render);
 
-  /* ---------- Init ---------- */
-  function init() {
-    const detected = detectOwnerRepo();
-    if (!detected) {
-      // Host isn't *.github.io and nothing configured (e.g. Cloudflare Workers):
-      // ask once instead of silently showing an empty page.
-      retryBtn.hidden = true;
-      settingsBtn.hidden = true;
-      setStatus('Repository not detected on this host — enter it below', 'warn', 'info');
-      skeletons.hidden = true;
-      grid.textContent = '';
-      grid.hidden = true;
-      emptyEl.hidden = true;
-      showSetup();
-      return;
-    }
-    loadRepo(detected);
+  /* ---------- Boot ---------- */
+  const initial = resolveRepo();
+  if (initial) {
+    loadApps(initial);
+  } else {
+    // Nothing detected: show the card with a hint; the default button is right beside the message.
+    showSetup(true);
+    fOwner.value = CONFIG.owner;
+    fRepo.value = CONFIG.repo;
+    fDir.value = CONFIG.dir;
+    setChip('Repository not detected', 'error');
+    showState('search', 'Repository not detected', 'Enter the owner and repo above, or press “Use default” for nyachisylvee / OpenApps.', true, false);
   }
-
-  init();
 })();
 </script>
 </body>
