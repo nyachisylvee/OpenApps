@@ -6,7 +6,7 @@
     1. Google Fonts (delete the two <link> groups below for a fully hermetic copy; the UI falls
        back to the system font and hides icon glyphs gracefully).
     2. The URL YOU paste (fetched in-browser) and the media links it finds (fetched when you
-       press Download all).
+       press Download all or a per-card Download).
     3. OPTIONAL CORS relays — only after a direct fetch fails. See "CORS relays" below.
 
   About User-Agent spoofing (why it can't be done from this page)
@@ -79,8 +79,9 @@
       If the chosen strategy fails, the others are tried automatically (logged as fallbacks).
     - Loading bar shows while a URL is being fetched.
     - Drop a file, choose one, or paste code anywhere.
-    - Per-link thumbnail preview dropdown, split "Download all" with .zip / .tar.gz / .tar,
-      Proton-Drive-style progress sheet, Cancel button.
+    - Each media card: thumbnail preview dropdown, single Download button, Copy button.
+    - Split "Download all" with .zip / .tar.gz / .tar, Proton-Drive-style progress sheet,
+      Cancel button.
     - Logs button (sits right beside the fetch-methods button): journalctl-style viewer with
       Clean / Full tabs; every skip, failure, relay use, and retry is logged — counts are
       never guessed.
@@ -429,7 +430,7 @@
   .split .caret .ms{ font-size:22px; transition:transform var(--dur) var(--spring); }
   .split .caret[aria-expanded="true"] .ms{ transform:rotate(180deg); }
 
-/* ---------- Media list ---------- */
+  /* ---------- Media list ---------- */
   .list{ display:grid; gap:10px; }
   .item{
     background:var(--surface-container);
@@ -469,6 +470,7 @@
   .mini:hover{ background:var(--surface-container-highest); color:var(--primary); }
   .mini:active{ transform:scale(.95); }
   .mini:focus-visible{ outline:2px solid var(--primary); outline-offset:2px; }
+  .mini:disabled{ opacity:.45; cursor:default; }
   .mini .ms{ font-size:18px; transition:transform var(--dur-l) var(--spring); }
   .mini[aria-expanded="true"] .ms.chev{ transform:rotate(180deg); }
 
@@ -1349,7 +1351,16 @@
         setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1400);
       });
 
-      tools.append(previewBtn, copyBtn);
+      /* Single-file download — sits right beside Copy: fetches just this link (through the
+         same direct → relay chain as Download all) and saves it straight to disk. */
+      const dlBtn = document.createElement('button');
+      dlBtn.className = 'mini';
+      dlBtn.type = 'button';
+      dlBtn.setAttribute('aria-label', 'Download this file');
+      dlBtn.innerHTML = `<span class="ms" aria-hidden="true">download</span>Download`;
+      dlBtn.addEventListener('click', () => downloadSingle(link, dlBtn));
+
+      tools.append(previewBtn, copyBtn, dlBtn);
       head.append(kind, a, tools);
 
       const preview = document.createElement('div');
@@ -1413,7 +1424,7 @@
     } catch { return null; }
   }
 
-async function zipEntries(buf) {
+  async function zipEntries(buf) {
     const u8 = new Uint8Array(buf);
     const dv = new DataView(buf);
     let eocd = -1;
@@ -1872,7 +1883,7 @@ async function zipEntries(buf) {
       const order = [chosen, ...['direct', 'html', 'pdf'].filter(s => s !== chosen)];
       const runners = { direct: strategyDirect, html: strategyHtmlTemp, pdf: strategyPdfTemp };
 
-for (let i = 0; i < order.length; i++) {
+      for (let i = 0; i < order.length; i++) {
         const strat = order[i];
         addLog('INFO', 'fetch', `Fetching ${target} via ${STRAT_NAME[strat]}`);
         try {
@@ -2114,8 +2125,10 @@ for (let i = 0; i < order.length; i++) {
 
   /* ---------- Per-link fetch with retries (exact accounting, never guessed) ----------
      Direct first; if CORS blocks it, relays routed by media kind: image proxies (wsrv.nl)
-     first for images, then the generic relays. Every hop is logged. */
-  async function fetchOneBytes(url, label) {
+     first for images, then the generic relays. Every hop is logged. `ctrl` lets a single
+     per-card download pass its own AbortController instead of the bulk one. */
+  async function fetchOneBytes(url, label, ctrl = abortCtrl) {
+    const isAborted = () => !!(ctrl && ctrl.signal.aborted);
     if (/^data:/i.test(url)) {
       const d = dataUrlToBytes(url);
       if (!d) { addLog('ERR', 'fetch', `Skipped ${label} — malformed data URI`); return null; }
@@ -2126,16 +2139,16 @@ for (let i = 0; i < order.length; i++) {
     }
 
     const errors = [];
-    const signal = () => (abortCtrl ? abortCtrl.signal : undefined);
+    const signal = () => (ctrl ? ctrl.signal : undefined);
     for (let attempt = 1; attempt <= TRIES; attempt++) {
-      if (aborted) { errors.push('cancelled'); break; }
+      if (isAborted()) { errors.push('cancelled'); break; }
       try {
         const res = await fetch(url, { mode: 'cors', credentials: 'omit', signal: signal() });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const bytes = new Uint8Array(await res.arrayBuffer());
         return { bytes, type: res.headers.get('content-type') || '', via: 'direct' };
       } catch (err) {
-        if (aborted) { errors.push('cancelled'); break; }
+        if (isAborted()) { errors.push('cancelled'); break; }
         errors.push(`try ${attempt}: ${err.message}`);
         if (attempt < TRIES) {
           addLog('WARN', 'fetch', `Retrying ${label} (${attempt + 1}/${TRIES}) — ${err.message}`);
@@ -2145,11 +2158,11 @@ for (let i = 0; i < order.length; i++) {
     }
 
     // Direct failed — try relays (third-party hops). wsrv.nl first for images; generic next.
-    if (!aborted && USE_RELAYS) {
+    if (!isAborted() && USE_RELAYS) {
       addLog('WARN', 'fetch', `Direct fetch blocked for ${label} (likely CORS) — trying relays (third-party)`);
       const list = isImageUrl(url) ? RELAYS : RELAYS.filter(r => !r.image);
       for (const relay of list) {
-        if (aborted) break;
+        if (isAborted()) break;
         try {
           addLog('INFO', 'fetch', `Relay ${relay.name}: sending ${label}`);
           const res = await fetch(relay.wrap(url), { mode: 'cors', credentials: 'omit', signal: signal() });
@@ -2160,17 +2173,39 @@ for (let i = 0; i < order.length; i++) {
           const ctype = res.headers.get('content-type') || '';
           return { bytes, type: ctype, via: 'relay:' + relay.name };
         } catch (err) {
-          if (aborted) { errors.push('cancelled'); break; }
+          if (isAborted()) { errors.push('cancelled'); break; }
           errors.push(`${relay.name}: ${err.message}`);
           addLog('WARN', 'fetch', `Relay ${relay.name} failed for ${label} — ${err.message}`);
         }
       }
     }
 
-    if (!aborted) {
+    if (!isAborted()) {
       addLog('ERR', 'fetch', `Skipped ${label} — ${errors.join(' · ')}`);
     }
     return null;
+  }
+
+  /* ---------- Single-file download (per-card Download button) ---------- */
+  async function downloadSingle(link, btn) {
+    if (btn.disabled) return;
+    btn.disabled = true;
+    const ctrl = new AbortController();
+    const label = link.url.length > 80 ? link.url.slice(0, 77) + '…' : link.url;
+    try {
+      const got = await fetchOneBytes(link.url, label, ctrl);
+      if (!got) { snack('Could not fetch that link — see Logs'); return; }
+      const used = new Set();
+      const name = uniqueName(fileNameFor(link.url, 0, got.type), used);
+      saveBlob(new Blob([got.bytes], { type: got.type || 'application/octet-stream' }), name);
+      addLog('INFO', 'core', `Saved single file ${name} (${(got.bytes.length / 1024).toFixed(0)} KB, ${got.via})`);
+      snack(`Saved ${name}`);
+    } catch (err) {
+      addLog('ERR', 'core', `Single download failed for ${label} — ${err.message}`);
+      snack('Download failed — see Logs');
+    } finally {
+      btn.disabled = false;
+    }
   }
 
   /* ---------- Download all (Proton Drive style flow) ---------- */
