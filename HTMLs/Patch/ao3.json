@@ -1,0 +1,11 @@
+{
+  "id": "ao3",
+  "match": ["(^|\\.)archiveofourown\\.org$"],
+  "normalize": {
+    "path": "^/works/\\d+/?$",
+    "add": { "view_full_work": "true", "view_adult": "true" }
+  },
+  "skipDirect": true,
+  "preferRelays": ["r.jina.ai reader"],
+  "note": "AO3: full-work mode (all chapters), adult interstitial skipped, reader relay preferred"
+}
